@@ -55,3 +55,10 @@ test('strict waits for a pull that starts after the call, and passes on its fail
   const bad = createFreshness({ pull: async () => { throw new Error('down'); } });
   await assert.rejects(bad.strict(), /down/);
 });
+
+test('strict survives one dropped connection', async () => {
+  let pulls = 0;
+  const f = createFreshness({ pull: async () => { if (++pulls === 1) throw new Error('other side closed'); } });
+  await f.strict();
+  assert.equal(pulls, 2);
+});

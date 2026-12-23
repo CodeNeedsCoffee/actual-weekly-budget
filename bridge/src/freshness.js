@@ -37,7 +37,7 @@ export function createFreshness({ pull, everyMs = 3000, maxWaitMs = 2500, now = 
     },
     async strict() {
       if (running) await running.catch(() => {}); // it may have started before the change we must see
-      await start();
+      await start().catch(() => start()); // once more: the server sometimes just drops a connection
     },
   };
 }
