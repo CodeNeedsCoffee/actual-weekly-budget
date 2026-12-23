@@ -39,6 +39,7 @@ class _BalanceScreenState extends State<BalanceScreen> {
         widget.client.sweepProposal(amount: _sweepAmount),
         widget.client.recovery(),
       ]);
+      if (!mounted) return;
       setState(() {
         _proposal = results[0] as BalanceProposal;
         _log = (results[1] as List<BalanceLogEntry>).reversed.toList();
@@ -48,7 +49,7 @@ class _BalanceScreenState extends State<BalanceScreen> {
         _error = null;
       });
     } on BridgeException catch (e) {
-      setState(() => _error = e.message);
+      if (mounted) setState(() => _error = e.message);
     }
   }
 

@@ -28,6 +28,7 @@ class _ForecastScreenState extends State<ForecastScreen> {
     try {
       final results = await Future.wait([widget.client.forecast(), widget.client.payoff()]);
       final fc = results[0] as Forecast;
+      if (!mounted) return;
       setState(() {
         _fc = fc;
         _payoff = results[1] as Payoff?;
@@ -35,7 +36,7 @@ class _ForecastScreenState extends State<ForecastScreen> {
       });
       widget.onStatus?.call(fc.status);
     } on BridgeException catch (e) {
-      setState(() => _error = e.message);
+      if (mounted) setState(() => _error = e.message);
     }
   }
 

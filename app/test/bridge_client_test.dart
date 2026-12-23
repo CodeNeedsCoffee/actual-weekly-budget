@@ -261,6 +261,29 @@ void offlineTests() {
     expect(c.balancingLog(), throwsA(isA<BridgeException>()));
   });
 
+  test('a read is tried again when the connection fails, a write is not', () async {
+    var calls = 0;
+    final c = BridgeClient(baseUrl: 'https://h:1', token: 't', retryDelays: const [Duration.zero, Duration.zero], client: MockClient((req) async {
+      if (++calls < 3) throw http.ClientException('network not up yet');
+      return http.Response('{"entries":[]}', 200);
+    }));
+    expect(await c.balancingLog(), isEmpty);
+    expect(calls, 3);
+    expect(c.offlineSince.value, isNull);
+    calls = 0;
+    await expectLater(c.revertBalancing('x'), throwsA(isA<BridgeException>()));
+    expect(calls, 1);
+  });
+
+  test('a gateway error counts as offline and shows the saved copy', () async {
+    for (final status in [502, 504, 530]) {
+      final cache = _MemoryCache()..map['https://h:1/balancing/log'] = CachedBody('{"entries":[]}', DateTime(2026));
+      final c = BridgeClient(baseUrl: 'https://h:1', token: 't', cache: cache, retryDelays: const [], client: MockClient((_) async => http.Response('', status)));
+      expect(await c.balancingLog(), isEmpty);
+      expect(c.offlineSince.value, DateTime(2026));
+    }
+  });
+
   test('health is never answered from the saved copy', () async {
     final cache = _MemoryCache()..map['https://h:1/health'] = CachedBody('{"apiClientVersion":"old"}', DateTime(2026));
     final c = BridgeClient(baseUrl: 'https://h:1', token: 't', cache: cache, client: MockClient((req) async => throw http.ClientException('down')));

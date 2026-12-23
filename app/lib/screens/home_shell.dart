@@ -16,11 +16,34 @@ class HomeShell extends StatefulWidget {
   State<HomeShell> createState() => _HomeShellState();
 }
 
-class _HomeShellState extends State<HomeShell> {
+class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   int _index = 0;
   int _stale = 0;
   String _fcStatus = 'ok';
   int _reload = 0; // bumps to rebuild the data screens after a sync
+  int _retry = 0; // bumps to rebuild every screen after being offline
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && widget.client.offlineSince.value != null) _tryAgain();
+  }
+
+  void _tryAgain() => setState(() {
+        _reload++;
+        _retry++;
+      });
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -30,6 +53,7 @@ class _HomeShellState extends State<HomeShell> {
           ForecastScreen(key: ValueKey('forecast$_reload'), client: widget.client, onStatus: (s) => setState(() => _fcStatus = s)),
           BalanceScreen(key: ValueKey('balance$_reload'), client: widget.client, onChanged: () => setState(() => _reload++)),
           AccountsScreen(
+            key: ValueKey('accounts$_retry'),
             client: widget.client,
             onStaleChanged: (n) => setState(() => _stale = n),
             onSynced: () => setState(() => _reload++),
@@ -49,6 +73,7 @@ class _HomeShellState extends State<HomeShell> {
                         const Icon(Icons.cloud_off, size: 18),
                         const SizedBox(width: 8),
                         Expanded(child: Text('Offline: showing data saved ${ago(DateTime.now().difference(since).inMinutes / 60)}')),
+                        TextButton(onPressed: _tryAgain, child: const Text('Try again')),
                       ]),
                     ),
                   ),

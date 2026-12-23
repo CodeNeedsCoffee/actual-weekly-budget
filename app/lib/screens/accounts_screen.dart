@@ -27,6 +27,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
   }
 
   void _set(List<AccountSync> accounts) {
+    if (!mounted) return;
     setState(() {
       _accounts = accounts;
       _error = null;
@@ -38,7 +39,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
     try {
       _set(await widget.client.syncStatus());
     } on BridgeException catch (e) {
-      setState(() => _error = e.message);
+      if (mounted) setState(() => _error = e.message);
     }
   }
 

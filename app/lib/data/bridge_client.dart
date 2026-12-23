@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -22,6 +23,7 @@ class BridgeClient {
     this.allowInsecure = false,
     this.accessId,
     this.accessSecret,
+    this.retryDelays = const [Duration(seconds: 1), Duration(seconds: 2)],
   }) : _client = client ?? http.Client();
 
   final String baseUrl;
@@ -33,6 +35,10 @@ class BridgeClient {
   /// Optional Cloudflare Access service token, sent so the request is let through to the bridge.
   final String? accessId, accessSecret;
   final http.Client _client;
+
+  /// Waits between attempts of a read whose connection failed (the network is often not up yet right after
+  /// the phone wakes). Writes are never repeated.
+  final List<Duration> retryDelays;
   final ResponseCache? cache;
 
   /// Set while the last read was answered from the saved copy because the bridge could not be reached.
@@ -85,7 +91,7 @@ class BridgeClient {
   Future<Map<String, dynamic>> _getJson(String path, {bool cached = true}) async {
     final http.Response res;
     try {
-      res = await _send('GET', path, timeout: const Duration(seconds: 10));
+      res = await _read(path);
     } on BridgeException {
       rethrow; // an address, redirect or access problem is not "offline"
     } catch (e) {
@@ -103,6 +109,26 @@ class BridgeClient {
       } catch (_) {}
     }
     return jsonDecode(res.body) as Map<String, dynamic>;
+  }
+
+  /// Gateway errors: Cloudflare or the proxy answered, but the bridge behind it did not.
+  static bool _gatewayDown(int status) => (status >= 502 && status <= 504) || (status >= 520 && status <= 530);
+
+  Future<http.Response> _read(String path) async {
+    for (var attempt = 0; ; attempt++) {
+      try {
+        final res = await _send('GET', path, timeout: const Duration(seconds: 25));
+        if (!_gatewayDown(res.statusCode)) return res;
+        throw http.ClientException('gateway error ${res.statusCode}');
+      } on BridgeException {
+        rethrow;
+      } on TimeoutException {
+        rethrow; // already waited long enough
+      } catch (_) {
+        if (attempt >= retryDelays.length) rethrow;
+        await Future<void>.delayed(retryDelays[attempt]);
+      }
+    }
   }
 
   Future<CachedBody?> _saved(String path) async {
@@ -129,10 +155,10 @@ class BridgeClient {
   }
 
   Future<void> setCategory(String transactionId, String categoryId) =>
-      _post('/transactions/$transactionId/category', {'categoryId': categoryId}, timeout: const Duration(seconds: 10));
+      _post('/transactions/$transactionId/category', {'categoryId': categoryId}, timeout: const Duration(seconds: 30));
 
   Future<void> split(String transactionId, List<Map<String, dynamic>> parts) =>
-      _post('/transactions/$transactionId/split', {'parts': parts}, timeout: const Duration(seconds: 10), conflict: 'Already split');
+      _post('/transactions/$transactionId/split', {'parts': parts}, timeout: const Duration(seconds: 30), conflict: 'Already split');
 
   Future<List<AccountSync>> syncStatus() async {
     final json = await _getJson('/sync/status');
@@ -198,6 +224,7 @@ class BridgeClient {
     } catch (_) {
       throw BridgeException('Cannot reach the bridge');
     }
+    if (_gatewayDown(res.statusCode)) throw BridgeException('Cannot reach the bridge');
     if (res.statusCode == 401) throw BridgeException('Token rejected');
     if (res.statusCode == 409) throw BridgeException(conflict);
     if (res.statusCode == 500 && path.endsWith('/apply')) throw BridgeException(_applyError(res.body));
@@ -225,7 +252,7 @@ class BridgeClient {
   }
 
   Future<AffordResult> afford(int cents, String categoryId) async => AffordResult.fromJson(
-      await _post('/afford', {'amount': cents, 'categoryId': categoryId}, timeout: const Duration(seconds: 10)));
+      await _post('/afford', {'amount': cents, 'categoryId': categoryId}, timeout: const Duration(seconds: 30)));
 
   Future<String> health() async {
     final json = await _getJson('/health', cached: false);

@@ -31,7 +31,7 @@ Moves budget from categories with spare balance into overspent ones, biggest def
 - `GET /rebalance/proposal?from=&to=&includeSavings=0|1` previews; by default it covers only the month that just ended, because a positive balance in the current month may be a bill that has not hit yet.
 - `POST /rebalance/apply { id, from, to, includeSavings }` writes it (id must match the preview). It is logged, and `POST /balancing/revert` undoes it.
 - Rules: budgets never go below zero (only Savings may, and only when `includeSavings` is on, after every other donor); a donor is limited so it is not overspent in a later month through carryover, up to and including the current month; overspent categories are never donors.
-- The bridge pulls changes from the server before reads (at most every few seconds), so edits made in the Actual app are picked up.
+- The bridge pulls changes from the server every 5 minutes and before reads, so edits made in the Actual app are picked up. A read waits at most 2.5 seconds for a slow server, then answers from the local copy. Applying or undoing a change always waits for a fresh pull, and is refused if that fails.
 
 ## Savings sweep
 Moves free budget into the Savings category. "Free" is spare balance left after every overspent category has been covered (the rebalance comes first), so the two never compete. Protected categories are never touched, no budget goes below zero, and Savings is never a donor.
@@ -44,7 +44,7 @@ Moves free budget into the Savings category. "Free" is spare balance left after 
 
 ## App behaviour
 - The app opens straight into the tabs when a bridge address and token are saved (Settings > Change bridge or token clears them).
-- Reads are saved on the phone. When the bridge cannot be reached the last saved answer is shown with an "Offline" banner; writes (apply, sync, categorize) always need the bridge. The saved copy is cleared when the connection is changed.
+- Reads are saved on the phone. When the bridge cannot be reached (after two more tries) the last saved answer is shown with an "Offline" banner, which can be tapped to try again and is retried when the app comes back to the front; writes (apply, sync, categorize) always need the bridge. The saved copy is cleared when the connection is changed.
 - Settings (Accounts tab, gear icon): theme (system, light, dark).
 
 ## App lock and encryption

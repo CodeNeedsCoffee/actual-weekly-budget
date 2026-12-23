@@ -25,13 +25,14 @@ class _InboxScreenState extends State<InboxScreen> {
   Future<void> _load() async {
     try {
       final results = await Future.wait([widget.client.uncategorized(), widget.client.categories()]);
+      if (!mounted) return;
       setState(() {
         _items = results[0] as List<InboxTransaction>;
         _categories = results[1] as List<BudgetCategory>;
         _error = null;
       });
     } on BridgeException catch (e) {
-      setState(() => _error = e.message);
+      if (mounted) setState(() => _error = e.message);
     }
   }
 
