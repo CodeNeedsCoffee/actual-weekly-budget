@@ -3,7 +3,7 @@ import apiCjs from '@actual-app/api';
 import { splitActions } from './splits.js';
 import { accountSyncStatus } from './sync_status.js';
 import { readFileSync } from 'node:fs';
-import { weekBounds, monthBounds } from './weekly.js';
+import { weekBounds, monthBounds, localDate } from './weekly.js';
 
 // Per-category balance (carryover included) and spend so far this week within the month.
 // Only live (non-deleted, non-hidden, non-income) categories; keyed by id, never by name.
@@ -194,7 +194,7 @@ export async function createActual(cfg) {
       const accounts = await api.getAccounts();
       return { accounts: accounts.length };
     },
-    today: () => new Date().toISOString().slice(0, 10),
+    today: () => localDate(Date.now(), cfg.timeZone),
     categories: (today) => readCategories(api, today),
     listCategories: () => readCategoryList(api),
     uncategorized: () => readUncategorized(api),

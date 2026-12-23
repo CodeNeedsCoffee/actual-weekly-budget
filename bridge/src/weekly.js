@@ -14,6 +14,16 @@ export function iso(ms) {
   return d.toISOString().slice(0, 10);
 }
 
+/** The calendar date (YYYY-MM-DD) at `ms` in a time zone, so late evening is not already tomorrow (UTC). */
+export function localDate(ms, timeZone) {
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' })
+      .formatToParts(new Date(ms))
+      .map((x) => [x.type, x.value]),
+  );
+  return `${p.year}-${p.month}-${p.day}`;
+}
+
 export function weekBounds(date) {
   const ms = parse(date);
   const start = ms - new Date(ms).getUTCDay() * DAY; // Sunday

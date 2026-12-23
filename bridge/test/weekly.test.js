@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { weekBounds, monthBounds, weeklyPosition } from '../src/weekly.js';
+import { weekBounds, monthBounds, weeklyPosition, localDate } from '../src/weekly.js';
 
 test('weeks start on Sunday', () => {
   assert.deepEqual(weekBounds('2026-11-23'), { start: '2026-11-22', end: '2026-11-28' }); // a Monday
@@ -31,4 +31,10 @@ test('overspent category has no allowance and reports the deficit', () => {
   assert.equal(p.allowance, 0);
   assert.equal(p.overspent, 2500);
   assert.equal(p.remainingThisWeek, -300);
+});
+
+test('the local date follows the time zone, not UTC', () => {
+  const evening = Date.UTC(2026, 11, 1, 2, 30); // 2026-12-01 02:30 UTC is still 30 November in New York
+  assert.equal(localDate(evening, 'America/New_York'), '2026-11-30');
+  assert.equal(localDate(evening, 'UTC'), '2026-12-01');
 });

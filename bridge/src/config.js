@@ -9,7 +9,14 @@ export function loadConfig(env = process.env) {
   if (bridgeToken.length < 32 && env.ALLOW_WEAK_TOKEN !== '1') {
     throw new Error('BRIDGE_TOKEN must be at least 32 characters (try: openssl rand -hex 24)');
   }
+  const timeZone = env.TZ || Intl.DateTimeFormat().resolvedOptions().timeZone;
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone });
+  } catch {
+    throw new Error(`TZ "${timeZone}" is not a known time zone (example: America/New_York)`);
+  }
   return {
+    timeZone,
     port: Number(env.PORT ?? 8787),
     host: env.HOST ?? '0.0.0.0',
     bridgeToken,

@@ -14,6 +14,7 @@ The bridge runs as a container on the home server and a Cloudflare tunnel (`clou
    - `BRIDGE_TOKEN`: at least 32 random characters, `openssl rand -hex 24`. The bridge refuses to start with a shorter one.
    - `ACTUAL_URL`: the Actual server's address **as the container sees it** (its LAN address, not `localhost`).
    - `ACTUAL_PASSWORD`, `ACTUAL_BUDGET_ID`: the Actual server password and the budget's sync id (Settings > Advanced).
+   - `TZ`: your time zone, such as `America/New_York`. Without it the container runs on UTC and "today" changes in the evening.
    - `SPLIT_RULES_FILE=/config/split-rules.json`, `FORECAST_CONFIG_FILE=/config/forecast-config.json` (optional).
 3. Only for the bundled tunnel: create `cloudflared.env` containing `TUNNEL_TOKEN=<the tunnel token>`.
 4. Put `split-rules.json` and `forecast-config.json` in a `config/` folder next to the compose file (examples in `bridge/`). They hold personal estimates, so they stay on the server.
