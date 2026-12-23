@@ -1,0 +1,29 @@
+# Analyzes and tests the Flutter app from a clean checkout, so a source file missing from git is caught.
+name: app
+on:
+  push:
+    branches: [main]
+    paths: ["app/**", ".gitignore", ".github/workflows/app.yml"]
+  pull_request:
+    paths: ["app/**", ".gitignore", ".github/workflows/app.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.44.8
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test

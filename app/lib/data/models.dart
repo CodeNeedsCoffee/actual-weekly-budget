@@ -1,0 +1,342 @@
+class CategoryWeek {
+  CategoryWeek({
+    required this.id,
+    required this.name,
+    required this.group,
+    required this.allowance,
+    required this.spentThisWeek,
+    required this.remainingThisWeek,
+    required this.monthRemaining,
+    required this.overspent,
+  });
+
+  factory CategoryWeek.fromJson(Map<String, dynamic> j) => CategoryWeek(
+        id: j['id'] as String,
+        name: j['name'] as String,
+        group: j['group'] as String,
+        allowance: j['allowance'] as int,
+        spentThisWeek: j['spentThisWeek'] as int,
+        remainingThisWeek: j['remainingThisWeek'] as int,
+        monthRemaining: j['monthRemaining'] as int,
+        overspent: j['overspent'] as int,
+      );
+
+  final String id, name, group;
+  final int allowance, spentThisWeek, remainingThisWeek, monthRemaining, overspent; // cents
+}
+
+class AffordResult {
+  AffordResult({required this.verdict, required this.reason, required this.remainingThisWeekAfter, required this.monthRemainingAfter});
+
+  factory AffordResult.fromJson(Map<String, dynamic> j) => AffordResult(
+        verdict: j['verdict'] as String,
+        reason: j['reason'] as String,
+        remainingThisWeekAfter: j['remainingThisWeekAfter'] as int,
+        monthRemainingAfter: j['monthRemainingAfter'] as int,
+      );
+
+  final String verdict, reason; // yes | tight | no
+  final int remainingThisWeekAfter, monthRemainingAfter;
+}
+
+String money(int cents) {
+  final neg = cents < 0;
+  final abs = cents.abs();
+  final whole = (abs ~/ 100).toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');
+  final frac = (abs % 100).toString().padLeft(2, '0');
+  return '${neg ? '-' : ''}\$$whole.$frac';
+}
+
+/// Parses "12.50", "12", "$1,200.5" into cents; null if invalid.
+int? parseCents(String text) {
+  final t = text.replaceAll(RegExp(r'[\s$,]'), '');
+  final m = RegExp(r'^(\d+)(?:\.(\d{1,2}))?$').firstMatch(t);
+  if (m == null) return null;
+  return int.parse(m[1]!) * 100 + (m[2] == null ? 0 : int.parse(m[2]!.padRight(2, '0')));
+}
+
+class Suggestion {
+  Suggestion({required this.categoryId, required this.categoryName, required this.reason});
+  factory Suggestion.fromJson(Map<String, dynamic> j) => Suggestion(
+        categoryId: j['categoryId'] as String,
+        categoryName: j['categoryName'] as String,
+        reason: j['reason'] as String,
+      );
+  final String categoryId, categoryName, reason;
+}
+
+class SplitSuggestion {
+  SplitSuggestion({required this.label, required this.parts});
+  factory SplitSuggestion.fromJson(Map<String, dynamic> j) => SplitSuggestion(
+        label: j['label'] as String,
+        parts: [for (final p in j['parts'] as List) Map<String, dynamic>.from(p as Map)],
+      );
+  final String label;
+  final List<Map<String, dynamic>> parts; // sent back to the bridge as-is
+}
+
+class InboxTransaction {
+  InboxTransaction({required this.id, required this.date, required this.amount, required this.payee, required this.account, this.suggestion, this.splitSuggestion});
+  factory InboxTransaction.fromJson(Map<String, dynamic> j) => InboxTransaction(
+        id: j['id'] as String,
+        date: j['date'] as String,
+        amount: j['amount'] as int,
+        payee: j['payee'] as String,
+        account: (j['account'] ?? '') as String,
+        suggestion: j['suggestion'] == null ? null : Suggestion.fromJson(j['suggestion'] as Map<String, dynamic>),
+        splitSuggestion: j['splitSuggestion'] == null ? null : SplitSuggestion.fromJson(j['splitSuggestion'] as Map<String, dynamic>),
+      );
+  final String id, date, payee, account;
+  final int amount; // cents, negative = spending
+  final Suggestion? suggestion;
+  final SplitSuggestion? splitSuggestion;
+}
+
+class BudgetCategory {
+  BudgetCategory({required this.id, required this.name, required this.group, required this.isIncome});
+  factory BudgetCategory.fromJson(Map<String, dynamic> j) => BudgetCategory(
+        id: j['id'] as String,
+        name: j['name'] as String,
+        group: j['group'] as String,
+        isIncome: j['isIncome'] as bool,
+      );
+  final String id, name, group;
+  final bool isIncome;
+}
+
+class AccountSync {
+  AccountSync({required this.id, required this.name, required this.hoursAgo, required this.latestTransaction, required this.stale});
+  factory AccountSync.fromJson(Map<String, dynamic> j) => AccountSync(
+        id: j['id'] as String,
+        name: j['name'] as String,
+        hoursAgo: (j['hoursAgo'] as num?)?.toDouble(),
+        latestTransaction: j['latestTransaction'] as String?,
+        stale: j['stale'] as bool,
+      );
+  final String id, name;
+  final double? hoursAgo;
+  final String? latestTransaction;
+  final bool stale;
+}
+
+class SyncResult {
+  SyncResult({required this.ok, required this.error, required this.accounts});
+  final bool ok;
+  final String? error;
+  final List<AccountSync> accounts;
+}
+
+/// "never", "just now", "3 h ago", "2 d ago".
+String ago(double? hours) {
+  if (hours == null) return 'never';
+  if (hours < 1) return 'just now';
+  if (hours < 48) return '${hours.round()} h ago';
+  return '${(hours / 24).round()} d ago';
+}
+
+class ForecastItem {
+  ForecastItem({required this.name, required this.amount, required this.kind});
+  factory ForecastItem.fromJson(Map<String, dynamic> j) =>
+      ForecastItem(name: j['name'] as String, amount: j['amount'] as int, kind: j['kind'] as String);
+  final String name, kind; // kind: bill | income | estimate
+  final int amount;
+}
+
+class ForecastDay {
+  ForecastDay({required this.date, required this.items, required this.balanceWith, required this.balanceWithout});
+  factory ForecastDay.fromJson(Map<String, dynamic> j) => ForecastDay(
+        date: j['date'] as String,
+        items: [for (final i in j['items'] as List) ForecastItem.fromJson(i as Map<String, dynamic>)],
+        balanceWith: j['balanceWith'] as int,
+        balanceWithout: j['balanceWithout'] as int,
+      );
+  final String date;
+  final List<ForecastItem> items;
+  final int balanceWith, balanceWithout;
+}
+
+class Forecast {
+  Forecast({required this.status, required this.startBalance, required this.buffer, required this.lowDate, required this.lowAmount, required this.lowWithDate, required this.lowWithAmount, required this.moveFromSavings, required this.fixBefore, required this.stillShort, required this.path, required this.cardTotal, required this.warnings});
+  factory Forecast.fromJson(Map<String, dynamic> j) {
+    final low = j['lowWithoutIncome'] as Map<String, dynamic>;
+    final lowWith = j['lowWithIncome'] as Map<String, dynamic>;
+    final fix = j['fix'] as Map<String, dynamic>?;
+    return Forecast(
+      status: j['status'] as String,
+      startBalance: j['startBalance'] as int,
+      buffer: j['buffer'] as int,
+      lowDate: low['date'] as String,
+      lowAmount: low['amount'] as int,
+      lowWithDate: lowWith['date'] as String,
+      lowWithAmount: lowWith['amount'] as int,
+      moveFromSavings: fix?['moveFromSavings'] as int?,
+      fixBefore: fix?['before'] as String?,
+      stillShort: (fix?['stillShort'] as int?) ?? 0,
+      path: [for (final d in j['path'] as List) ForecastDay.fromJson(d as Map<String, dynamic>)],
+      cardTotal: j['cardTotal'] as int,
+      warnings: [for (final w in j['warnings'] as List) w as String],
+    );
+  }
+  final String status, lowDate, lowWithDate; // ok | tight | bounce
+  final int startBalance, buffer, lowAmount, lowWithAmount, stillShort, cardTotal;
+  final int? moveFromSavings;
+  final String? fixBefore;
+  final List<ForecastDay> path;
+  final List<String> warnings;
+}
+
+class Payoff {
+  Payoff({required this.card, required this.cardOwed, required this.safeNow, required this.safeTotal, required this.afterIncome, required this.incomeLateDays});
+  factory Payoff.fromJson(Map<String, dynamic> j) => Payoff(
+        card: j['card'] as String,
+        cardOwed: j['cardOwed'] as int,
+        safeNow: j['safeNow'] as int,
+        safeTotal: j['safeTotal'] as int,
+        afterIncome: j['afterIncome'] as int,
+        incomeLateDays: j['incomeLateDays'] as int,
+      );
+  final String card;
+  final int cardOwed, safeNow, safeTotal, afterIncome, incomeLateDays;
+}
+
+class BalanceMove {
+  BalanceMove({required this.name, required this.add});
+  final String name;
+  final int add;
+}
+
+class BalanceMonth {
+  BalanceMonth({required this.month, required this.surplus, required this.used, required this.allocated, required this.overspentAfter, required this.moves});
+  factory BalanceMonth.fromJson(Map<String, dynamic> j) => BalanceMonth(
+        month: j['month'] as String,
+        surplus: j['surplus'] as int,
+        used: j['used'] as int,
+        allocated: j['allocated'] as int,
+        overspentAfter: j['overspentAfter'] as int,
+        moves: [for (final m in j['moves'] as List) BalanceMove(name: (m as Map)['name'] as String, add: m['add'] as int)],
+      );
+  final String month;
+  final int surplus, used, allocated, overspentAfter;
+  final List<BalanceMove> moves;
+}
+
+class BalanceProposal {
+  BalanceProposal({required this.id, required this.from, required this.to, required this.total, required this.months});
+  factory BalanceProposal.fromJson(Map<String, dynamic> j) => BalanceProposal(
+        id: j['id'] as String,
+        from: j['from'] as String,
+        to: j['to'] as String,
+        total: j['totalAllocated'] as int,
+        months: [for (final m in j['months'] as List) BalanceMonth.fromJson(m as Map<String, dynamic>)],
+      );
+  final String id, from, to;
+  final int total;
+  final List<BalanceMonth> months;
+}
+
+class BalanceLogEntry {
+  BalanceLogEntry({required this.id, required this.at, required this.kind, required this.total, required this.cells});
+  factory BalanceLogEntry.fromJson(Map<String, dynamic> j) => BalanceLogEntry(
+        id: j['id'] as String,
+        at: j['at'] as String,
+        kind: j['kind'] as String,
+        total: (j['kind'] == 'rebalance' || j['kind'] == 'sweep')
+            ? (j['moved'] as int? ?? 0)
+            : (j['used'] as Map).values.fold<int>(0, (s, v) => s + (v as int)),
+        cells: j['cells'] as int,
+      );
+  final String id, at, kind; // kind: apply | manual
+  final int total, cells;
+}
+
+class RebalanceMove {
+  RebalanceMove({required this.month, required this.from, required this.to, required this.amount});
+  final String month, from, to;
+  final int amount;
+}
+
+class RebalanceProposal {
+  RebalanceProposal({required this.id, required this.from, required this.to, required this.includeSavings, required this.total, required this.moves, required this.overspentAfter});
+  factory RebalanceProposal.fromJson(Map<String, dynamic> j) {
+    final after = j['overspentAfter'] as List;
+    return RebalanceProposal(
+      id: j['id'] as String,
+      from: j['from'] as String,
+      to: j['to'] as String,
+      includeSavings: j['includeSavings'] as bool,
+      total: j['total'] as int,
+      moves: [
+        for (final m in j['moves'] as List)
+          RebalanceMove(month: (m as Map)['month'] as String, from: m['from'] as String, to: m['to'] as String, amount: m['amount'] as int)
+      ],
+      overspentAfter: after.isEmpty ? 0 : (after.last as Map)['amount'] as int,
+    );
+  }
+  final String id, from, to;
+  final bool includeSavings;
+  final int total, overspentAfter; // overspentAfter: last month in range, cents (negative)
+  final List<RebalanceMove> moves;
+}
+
+class SweepTake {
+  SweepTake({required this.name, required this.amount});
+  final String name;
+  final int amount;
+}
+
+class SweepCash {
+  SweepCash({required this.lowAfter, required this.lowDate, required this.safe});
+  final int lowAfter;
+  final String lowDate;
+  final bool safe;
+}
+
+class SweepProposal {
+  SweepProposal({required this.id, required this.month, required this.free, required this.total, required this.takes, required this.stillOverspent, required this.cash});
+  factory SweepProposal.fromJson(Map<String, dynamic> j) {
+    final cash = j['cash'] as Map<String, dynamic>?;
+    return SweepProposal(
+      id: j['id'] as String,
+      month: j['month'] as String,
+      free: j['free'] as int,
+      total: j['total'] as int,
+      takes: [for (final t in j['takes'] as List) SweepTake(name: (t as Map)['name'] as String, amount: t['amount'] as int)],
+      stillOverspent: j['stillOverspent'] as int,
+      cash: cash == null
+          ? null
+          : SweepCash(lowAfter: cash['lowAfter'] as int, lowDate: cash['lowDate'] as String, safe: cash['safe'] as bool),
+    );
+  }
+  final String id, month;
+  final int free, total, stillOverspent; // cents
+  final List<SweepTake> takes;
+  final SweepCash? cash;
+}
+
+class RecoveryMonth {
+  RecoveryMonth({required this.month, required this.complete, required this.extra, required this.applied, required this.overspent});
+  factory RecoveryMonth.fromJson(Map<String, dynamic> j) => RecoveryMonth(
+        month: j['month'] as String,
+        complete: j['complete'] as bool,
+        extra: j['extra'] as int,
+        applied: j['applied'] as int,
+        overspent: j['overspent'] as int,
+      );
+  final String month;
+  final bool complete;
+  final int extra, applied, overspent; // cents; overspent is the running shortfall (positive)
+}
+
+class Recovery {
+  Recovery({required this.months, required this.totalExtra, required this.applied, required this.poolRemaining, required this.overspentNow, required this.leftToRecover});
+  factory Recovery.fromJson(Map<String, dynamic> j) => Recovery(
+        months: [for (final m in j['months'] as List) RecoveryMonth.fromJson(m as Map<String, dynamic>)],
+        totalExtra: j['totalExtra'] as int,
+        applied: j['applied'] as int,
+        poolRemaining: j['poolRemaining'] as int,
+        overspentNow: j['overspentNow'] as int,
+        leftToRecover: j['leftToRecover'] as int,
+      );
+  final List<RecoveryMonth> months;
+  final int totalExtra, applied, poolRemaining, overspentNow, leftToRecover;
+}
