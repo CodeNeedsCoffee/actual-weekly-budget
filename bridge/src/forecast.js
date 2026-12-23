@@ -52,12 +52,19 @@ export function forecast({ today, days = 14, checkingBalance, savingsBalance = 0
     const { dates, unsupported } = occurrences(s.dateCfg, s.nextDate && s.nextDate < today ? s.nextDate : today, end);
     if (unsupported) warnings.push(`Schedule "${s.name}" uses a repeat pattern the forecast cannot read`);
     const amount = worstCase(s.amount, s.op, amountMode);
+    const income = amount > 0;
+    if (!s.accountId && dates.length) {
+      warnings.push(`Schedule "${s.name}" has no account, so ${income ? 'it is not counted' : 'it is counted against Checking'}`);
+      if (income) continue; // never promise money that may not land in Checking
+    }
     for (const d of dates) {
       // Occurrences before the schedule's next date were already posted.
       if (s.nextDate && d < s.nextDate) continue;
-      const date = d < today ? today : d;
-      const ev = { date, name: s.name, amount, kind: amount > 0 ? 'income' : 'bill', scheduleId: s.id };
-      if (s.accountId === checkingId) events.push(ev);
+      const due = d < today ? today : d;
+      const date = income && incomeDelayDays ? addDays(due, incomeDelayDays) : due;
+      if (date > end) continue;
+      const ev = { date, name: s.name, amount, kind: income ? 'income' : 'bill', scheduleId: s.id };
+      if (!s.accountId || s.accountId === checkingId) events.push(ev);
       else cardItems.push(ev);
     }
   }

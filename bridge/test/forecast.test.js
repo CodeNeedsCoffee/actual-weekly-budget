@@ -94,3 +94,13 @@ test('payoff advice: safeNow survives a late paycheck, safeTotal assumes it arri
   assert.equal(payoffAdvice(onTime, late, 20000).safeNow, 20000); // capped at what is owed
   assert.equal(payoffAdvice(onTime, late, 5000000).horizonDays, 14);
 });
+
+test('a bill with no account counts against Checking; income with no account is left out; both warn', () => {
+  const s = (name, amount) => ({ id: name, name, accountId: null, amount, op: 'is', dateCfg: '2026-12-01', nextDate: '2026-12-01' });
+  const fc = forecast({ ...base, checkingBalance: 200000, schedules: [s('Rent', -180000), s('Bonus', 500000)] });
+  assert.equal(fc.status, 'tight');
+  assert.equal(fc.lowWithoutIncome.amount, 20000);
+  assert.equal(fc.path.at(-1).balanceWith, 20000);
+  assert.equal(fc.cardTotal, 0);
+  assert.equal(fc.warnings.length, 2);
+});
