@@ -328,6 +328,28 @@ void securityTests() {
     expect(seen!.containsKey('CF-Access-Client-Id'), isFalse);
   });
 
+  test('every kind of request carries the Access headers', () async {
+    final missing = <String>[];
+    var calls = 0;
+    final c = BridgeClient(baseUrl: 'https://h:1', token: 't', accessId: 'id.access', accessSecret: 'sec', client: MockClient((req) async {
+      calls++;
+      if (req.headers['CF-Access-Client-Id'] != 'id.access' || req.headers['CF-Access-Client-Secret'] != 'sec') missing.add(req.url.path);
+      return http.Response('', 500);
+    }));
+    for (final call in <Future<Object?> Function()>[
+      c.weekly,
+      c.sync,
+      () => c.afford(100, 'c'),
+      () async => c.setCategory('t', 'c'),
+      () async => c.split('t', const []),
+      () => c.revertBalancing('x'),
+    ]) {
+      await expectLater(call(), throwsA(isA<BridgeException>()));
+    }
+    expect(calls, 6);
+    expect(missing, isEmpty);
+  });
+
   test('health without a version means the token was not accepted', () async {
     final c = BridgeClient(baseUrl: 'https://h:1', token: 'wrong', client: MockClient((req) async => http.Response('{"ok":true}', 200)));
     await expectLater(c.health(), throwsA(predicate((e) => e is BridgeException && e.message == 'Token rejected')));

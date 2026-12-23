@@ -128,34 +128,11 @@ class BridgeClient {
     return [for (final c in json['categories'] as List) BudgetCategory.fromJson(c as Map<String, dynamic>)];
   }
 
-  Future<void> setCategory(String transactionId, String categoryId) async {
-    final http.Response res;
-    try {
-      res = await _client
-          .post(_uri('/transactions/$transactionId/category'),
-              headers: {'Authorization': 'Bearer $token', 'Content-Type': 'application/json'},
-              body: jsonEncode({'categoryId': categoryId}))
-          .timeout(const Duration(seconds: 10));
-    } catch (_) {
-      throw BridgeException('Cannot reach the bridge');
-    }
-    if (res.statusCode != 200) throw BridgeException('Bridge error ${res.statusCode}');
-  }
+  Future<void> setCategory(String transactionId, String categoryId) =>
+      _post('/transactions/$transactionId/category', {'categoryId': categoryId}, timeout: const Duration(seconds: 10));
 
-  Future<void> split(String transactionId, List<Map<String, dynamic>> parts) async {
-    final http.Response res;
-    try {
-      res = await _client
-          .post(_uri('/transactions/$transactionId/split'),
-              headers: {'Authorization': 'Bearer $token', 'Content-Type': 'application/json'},
-              body: jsonEncode({'parts': parts}))
-          .timeout(const Duration(seconds: 10));
-    } catch (_) {
-      throw BridgeException('Cannot reach the bridge');
-    }
-    if (res.statusCode == 409) throw BridgeException('Already split');
-    if (res.statusCode != 200) throw BridgeException('Bridge error ${res.statusCode}');
-  }
+  Future<void> split(String transactionId, List<Map<String, dynamic>> parts) =>
+      _post('/transactions/$transactionId/split', {'parts': parts}, timeout: const Duration(seconds: 10), conflict: 'Already split');
 
   Future<List<AccountSync>> syncStatus() async {
     final json = await _getJson('/sync/status');
@@ -164,18 +141,7 @@ class BridgeClient {
 
   /// Runs the bank sync; a long call, so it waits up to two minutes.
   Future<SyncResult> sync() async {
-    final http.Response res;
-    try {
-      res = await _client
-          .post(_uri('/sync'),
-              headers: {'Authorization': 'Bearer $token', 'Content-Type': 'application/json'}, body: '{}')
-          .timeout(const Duration(minutes: 2));
-    } catch (_) {
-      throw BridgeException('Cannot reach the bridge');
-    }
-    if (res.statusCode == 409) throw BridgeException('A sync is already running');
-    if (res.statusCode != 200) throw BridgeException('Bridge error ${res.statusCode}');
-    final json = jsonDecode(res.body) as Map<String, dynamic>;
+    final json = await _post('/sync', const {}, timeout: const Duration(minutes: 2), conflict: 'A sync is already running');
     return SyncResult(
       ok: json['ok'] as bool,
       error: json['error'] as String?,
@@ -217,16 +183,23 @@ class BridgeClient {
     return [for (final e in json['entries'] as List) BalanceLogEntry.fromJson(e as Map<String, dynamic>)];
   }
 
-  Future<Map<String, dynamic>> _post(String path, Map<String, dynamic> body) async {
+  /// Every write goes through here (and so through [_send]), so none can miss the Access headers.
+  Future<Map<String, dynamic>> _post(
+    String path,
+    Map<String, dynamic> body, {
+    Duration timeout = const Duration(seconds: 60),
+    String conflict = 'The plan changed, refresh and review again',
+  }) async {
     final http.Response res;
     try {
-      res = await _send('POST', path, body: body, timeout: const Duration(seconds: 60));
+      res = await _send('POST', path, body: body, timeout: timeout);
     } on BridgeException {
       rethrow;
     } catch (_) {
       throw BridgeException('Cannot reach the bridge');
     }
-    if (res.statusCode == 409) throw BridgeException('The plan changed, refresh and review again');
+    if (res.statusCode == 401) throw BridgeException('Token rejected');
+    if (res.statusCode == 409) throw BridgeException(conflict);
     if (res.statusCode != 200) throw BridgeException('Bridge error ${res.statusCode}');
     return jsonDecode(res.body) as Map<String, dynamic>;
   }
@@ -241,20 +214,8 @@ class BridgeClient {
     return (json['conflicts'] as List).length;
   }
 
-  Future<AffordResult> afford(int cents, String categoryId) async {
-    final http.Response res;
-    try {
-      res = await _client
-          .post(_uri('/afford'),
-              headers: {'Authorization': 'Bearer $token', 'Content-Type': 'application/json'},
-              body: jsonEncode({'amount': cents, 'categoryId': categoryId}))
-          .timeout(const Duration(seconds: 10));
-    } catch (_) {
-      throw BridgeException('Cannot reach the bridge');
-    }
-    if (res.statusCode != 200) throw BridgeException('Bridge error ${res.statusCode}');
-    return AffordResult.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
-  }
+  Future<AffordResult> afford(int cents, String categoryId) async => AffordResult.fromJson(
+      await _post('/afford', {'amount': cents, 'categoryId': categoryId}, timeout: const Duration(seconds: 10)));
 
   Future<String> health() async {
     final json = await _getJson('/health', cached: false);
