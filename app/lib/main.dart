@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:flutter/foundation.dart' show kDebugMode, visibleForTesting;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -14,6 +14,8 @@ Future<void> main() async {
   runApp(const ProviderScope(child: WeeklyBudgetApp()));
 }
 
+final _navigator = GlobalKey<NavigatorState>();
+
 class WeeklyBudgetApp extends StatelessWidget {
   const WeeklyBudgetApp({super.key});
 
@@ -22,21 +24,26 @@ class WeeklyBudgetApp extends StatelessWidget {
         valueListenable: themeMode,
         builder: (_, mode, _) => MaterialApp(
           title: 'Weekly Grind',
+          navigatorKey: _navigator,
           themeMode: mode,
           theme: ThemeData(colorSchemeSeed: Colors.teal, useMaterial3: true),
           darkTheme: ThemeData(colorSchemeSeed: Colors.teal, brightness: Brightness.dark, useMaterial3: true),
-          home: const AppLock(),
+          // Around the navigator, not inside a route, so the lock covers every screen, dialog and sheet.
+          builder: (_, child) => AppLock(child: child!),
+          home: const _Home(),
         ),
       );
 }
 
 /// How long the app can sit in the background before it asks for biometrics again.
-const lockAfter = Duration(seconds: 30);
+@visibleForTesting
+Duration lockAfter = const Duration(seconds: 30);
 
 /// Keeps the app locked until the device owner proves it is them (biometrics, or the device PIN).
 /// The saved login and the key that encrypts the offline copy are only released by that check.
 class AppLock extends StatefulWidget {
-  const AppLock({super.key});
+  const AppLock({super.key, required this.child});
+  final Widget child;
   @override
   State<AppLock> createState() => _AppLockState();
 }
@@ -51,6 +58,7 @@ class _AppLockState extends State<AppLock> with WidgetsBindingObserver {
   String? _message;
   String? _notice; // shown on the connect screen
   DateTime? _pausedAt;
+  int _unlocks = 0; // each unlock starts the home screen afresh, so it never shows old numbers
 
   @override
   void initState() {
@@ -73,6 +81,7 @@ class _AppLockState extends State<AppLock> with WidgetsBindingObserver {
       final since = _pausedAt;
       _pausedAt = null;
       if (!_locked && since != null && DateTime.now().difference(since) > lockAfter) {
+        _navigator.currentState?.popUntil((r) => r.isFirst);
         setState(() => _locked = true);
         _unlock();
       }
@@ -106,6 +115,7 @@ class _AppLockState extends State<AppLock> with WidgetsBindingObserver {
         _needsLogin = s == null;
         _notice = notice;
         _locked = false;
+        _unlocks++;
       });
     } catch (_) {
       if (mounted) setState(() => _message = 'Not unlocked. Use your fingerprint or device PIN.');
@@ -147,19 +157,55 @@ class _AppLockState extends State<AppLock> with WidgetsBindingObserver {
   }
 
   @override
+  Widget build(BuildContext context) => _Session(
+        client: _locked ? null : _client,
+        needsLogin: _needsLogin,
+        notice: _notice,
+        unlocks: _unlocks,
+        onConnect: _saveLogin,
+        onDisconnect: _disconnect,
+        child: Stack(fit: StackFit.expand, children: [
+          ExcludeFocus(
+            excluding: _locked,
+            child: ExcludeSemantics(excluding: _locked, child: widget.child),
+          ),
+          if (_locked) _LockScreen(busy: _busy, message: _message, onUnlock: _unlock),
+          if (_hidden && !_locked) const _Cover(),
+        ]),
+      );
+}
+
+/// Hands the unlocked session down to the home route.
+class _Session extends InheritedWidget {
+  const _Session({
+    required this.client,
+    required this.needsLogin,
+    required this.notice,
+    required this.unlocks,
+    required this.onConnect,
+    required this.onDisconnect,
+    required super.child,
+  });
+  final BridgeClient? client; // null while locked
+  final bool needsLogin;
+  final String? notice;
+  final int unlocks;
+  final Future<void> Function(String url, String token, String? accessId, String? accessSecret) onConnect;
+  final VoidCallback onDisconnect;
+
+  @override
+  bool updateShouldNotify(_Session old) =>
+      client != old.client || needsLogin != old.needsLogin || notice != old.notice || unlocks != old.unlocks;
+}
+
+class _Home extends StatelessWidget {
+  const _Home();
+  @override
   Widget build(BuildContext context) {
-    final Widget body;
-    if (_locked) {
-      body = _LockScreen(busy: _busy, message: _message, onUnlock: _unlock);
-    } else if (_needsLogin || _client == null) {
-      body = ConnectScreen(onConnect: _saveLogin, notice: _notice);
-    } else {
-      body = HomeShell(client: _client!, onDisconnect: _disconnect);
-    }
-    return Stack(children: [
-      Positioned.fill(child: body),
-      if (_hidden && !_locked) const Positioned.fill(child: _Cover()),
-    ]);
+    final s = context.dependOnInheritedWidgetOfExactType<_Session>()!;
+    if (s.needsLogin) return ConnectScreen(onConnect: s.onConnect, notice: s.notice);
+    if (s.client == null) return const Scaffold();
+    return HomeShell(key: ValueKey(s.unlocks), client: s.client!, onDisconnect: s.onDisconnect);
   }
 }
 
