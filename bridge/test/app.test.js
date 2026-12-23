@@ -321,7 +321,7 @@ test('security: internal errors never leak details', async () => {
 
 // A small budget that really stores what is written. `Spare` had 10000 left in October, carried it into
 // November and has spent 8000 of it there.
-function storedBudget({ failAt = [] } = {}) {
+function storedBudget({ failAt = [], refresh } = {}) {
   const budgets = { '2026-10': { spare: 10000, over: 0, sav: 0 }, '2026-11': { spare: 0, over: 0, sav: 0 } };
   const balances = {
     '2026-10': () => ({ spare: budgets['2026-10'].spare, over: budgets['2026-10'].over - 5000, sav: budgets['2026-10'].sav }),
@@ -331,6 +331,7 @@ function storedBudget({ failAt = [] } = {}) {
   const log = createLog(join(mkdtempSync(join(tmpdir(), 'st-')), 'log.json'));
   const actual = {
     ...fake,
+    refresh,
     today: () => '2026-11-24',
     balancingMonths: async (months) => months.map((month) => ({
       month,
@@ -410,4 +411,14 @@ test('payoff: a paycheck scheduled in Actual is also treated as possibly late', 
   const p = (await a.inject({ method: 'GET', url: '/payoff', headers: auth })).json();
   assert.equal(p.safeNow, 50000); // rent leaves 150000 until the late paycheck, minus the buffer
   assert.equal(p.safeTotal, 300000);
+});
+
+test('nothing is applied or undone when the latest numbers cannot be fetched first', async () => {
+  const b = storedBudget({ refresh: async () => { throw new Error('server down'); } });
+  b.log.add({ id: 'x', at: 'x', kind: 'rebalance', used: {}, cells: [{ month: '2026-10', categoryId: 'spare', name: 'Spare', from: 1, to: 10000 }] });
+  const prev = await b.get('/rebalance/proposal');
+  for (const [url, body] of [['/rebalance/apply', { id: prev.id }], ['/balancing/apply', { id: 'any' }], ['/sweep/apply', { id: 'any' }], ['/balancing/revert', { id: 'x' }]]) {
+    assert.equal((await b.post(url, body)).statusCode, 500, url);
+  }
+  assert.deepEqual(b.budgets['2026-10'], { spare: 10000, over: 0, sav: 0 });
 });

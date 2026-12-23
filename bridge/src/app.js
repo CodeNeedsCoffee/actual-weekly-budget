@@ -245,6 +245,7 @@ export function buildApp({ token, actual, splitRules = [], forecastConfig = {}, 
     if (!balancingLog) return reply.code(501).send({ error: 'balancing is not enabled' });
     const r = rebalanceRange(req.body ?? {});
     if (!r) return reply.code(400).send({ error: 'from/to must be YYYY-MM' });
+    await actual.refresh?.();
     const plan = await buildRebalance(r.from, r.to, req.body?.includeSavings === true);
     if (req.body?.id !== plan.id) return reply.code(409).send({ error: 'plan changed since the preview', id: plan.id });
     if (plan.cells.length === 0) return { ok: true, applied: 0 };
@@ -297,6 +298,7 @@ export function buildApp({ token, actual, splitRules = [], forecastConfig = {}, 
     if (!balancingLog) return reply.code(501).send({ error: 'balancing is not enabled' });
     const p = sweepParams(req.body ?? {});
     if (!p) return reply.code(400).send({ error: 'month must be YYYY-MM and amount whole cents' });
+    await actual.refresh?.();
     const plan = await buildSweep(p.month, p.amount);
     if (plan.error) return reply.code(422).send(plan);
     if (req.body?.id !== plan.id) return reply.code(409).send({ error: 'plan changed since the preview', id: plan.id });
@@ -318,6 +320,7 @@ export function buildApp({ token, actual, splitRules = [], forecastConfig = {}, 
     if (!balancingLog) return reply.code(501).send({ error: 'balancing is not enabled' });
     const r = range(req.body ?? {});
     if (!r) return reply.code(400).send({ error: 'from/to must be YYYY-MM' });
+    await actual.refresh?.();
     const plan = await buildPlan(r.from, r.to);
     if (req.body?.id !== plan.id) return reply.code(409).send({ error: 'plan changed since the preview', id: plan.id });
     if (plan.cells.length === 0) return reply.code(200).send({ ok: true, applied: 0 });
@@ -351,6 +354,7 @@ export function buildApp({ token, actual, splitRules = [], forecastConfig = {}, 
     if (!balancingLog) return reply.code(501).send({ error: 'balancing is not enabled' });
     const entry = balancingLog.get(req.body?.id);
     if (!entry) return reply.code(404).send({ error: 'no such log entry' });
+    await actual.refresh?.();
     const months = [...new Set(entry.cells.map((c) => c.month))];
     const now = months.length ? await actual.balancingMonths(months, incomeOpts) : [];
     const current = new Map(now.flatMap((m) => m.cats.map((c) => [`${m.month}|${c.id}`, c.budgeted])));
@@ -403,7 +407,7 @@ export function buildApp({ token, actual, splitRules = [], forecastConfig = {}, 
 
   app.post('/transactions/:id/category', async (req, reply) => {
     const { categoryId } = req.body ?? {};
-    const cats = await actual.listCategories();
+    const cats = await (actual.knownCategories ?? actual.listCategories)();
     if (!categoryId || !cats.some((c) => c.id === categoryId)) {
       return reply.code(400).send({ error: 'unknown categoryId' });
     }
@@ -419,7 +423,7 @@ export function buildApp({ token, actual, splitRules = [], forecastConfig = {}, 
     } catch (e) {
       return reply.code(400).send({ error: e.message });
     }
-    const cats = await actual.listCategories();
+    const cats = await (actual.knownCategories ?? actual.listCategories)();
     if (!parts.every((p) => cats.some((c) => c.id === p.categoryId))) {
       return reply.code(400).send({ error: 'unknown categoryId' });
     }

@@ -1,6 +1,7 @@
 import * as api from '@actual-app/api';
 import apiCjs from '@actual-app/api';
 import { splitActions } from './splits.js';
+import { createFreshness } from './freshness.js';
 import { accountSyncStatus } from './sync_status.js';
 import { readFileSync } from 'node:fs';
 import { weekBounds, monthBounds, localDate } from './weekly.js';
@@ -215,21 +216,25 @@ export async function createActual(cfg) {
     forecastInputs: () => readForecastInputs(api),
     balancingMonths: (months, opts) => readBalancingMonths(api, months, opts),
     setBudget: (month, categoryId, cents) => api.setBudgetAmount(month, categoryId, cents),
-    close: () => api.shutdown(),
   };
-  // The bridge keeps a local copy of the budget. Pull changes made elsewhere (the Actual app, another
-  // client) before every read, at most once every few seconds, so answers are never stale.
-  let lastPull = 0;
-  const fresh = async () => {
-    if (Date.now() - lastPull > 3000) {
-      await api.sync();
-      lastPull = Date.now();
-    }
+  // The bridge keeps a local copy of the budget and pulls changes made elsewhere (the Actual app, another
+  // client): before reads, and every few minutes so the first read after a quiet spell is quick too.
+  const freshness = createFreshness({
+    pull: () => api.sync(),
+    onError: (e) => console.error(`could not pull from the Actual server: ${e?.message ?? e}`),
+  });
+  adapter.refresh = () => freshness.strict();
+  adapter.knownCategories = adapter.listCategories; // local copy only, for checking an id
+  const keepWarm = setInterval(() => freshness.read(), 5 * 60_000);
+  keepWarm.unref();
+  adapter.close = () => {
+    clearInterval(keepWarm);
+    return api.shutdown();
   };
   for (const name of ['summary', 'categories', 'listCategories', 'uncategorized', 'history', 'syncStatus', 'forecastInputs', 'balancingMonths']) {
     const original = adapter[name];
     adapter[name] = async (...args) => {
-      await fresh();
+      await freshness.read();
       return original(...args);
     };
   }
