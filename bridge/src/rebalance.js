@@ -4,7 +4,11 @@
 // months: [{ month, cats: [{ id, name, budgeted, balance, carryover, isSavings?, protected? }] }] in order.
 // A change to a category's budget in month m changes its balance in m and in every later month the
 // carryover chain reaches (carryover on in month k carries k's balance into k+1).
-export function planRebalance({ months, includeSavings = false }) {
+//
+// lookahead: how many months at the end of `months` are only looked at, never changed. They limit what a
+// donor can give, so money it already spent from carryover in a later month is not taken away.
+export function planRebalance({ months, includeSavings = false, lookahead = 0 }) {
+  const planned = months.slice(0, months.length - lookahead);
   const idx = new Map(); // categoryId -> { name, isSavings, protected, bal[], co[], budget[], orig[] }
   months.forEach((m, mi) => {
     for (const c of m.cats) {
@@ -35,7 +39,7 @@ export function planRebalance({ months, includeSavings = false }) {
   };
 
   const moves = [];
-  months.forEach((m, mi) => {
+  planned.forEach((m, mi) => {
     const needers = rows.filter((r) => r.bal[mi] !== undefined && r.bal[mi] < 0).sort((a, b) => a.bal[mi] - b.bal[mi]);
     for (const need of needers) {
       for (const pass of includeSavings ? [false, true] : [false]) {
@@ -68,12 +72,12 @@ export function planRebalance({ months, includeSavings = false }) {
       }
     }
   });
-  const overspentAfter = months.map((m, mi) => ({
+  const overspentAfter = planned.map((m, mi) => ({
     month: m.month,
     amount: rows.reduce((s, r) => s + (r.bal[mi] !== undefined && r.bal[mi] < 0 ? r.bal[mi] : 0), 0),
   }));
-  // Money still free in the last month once every deficit the plan could cover is covered.
-  const last = months.length - 1;
+  // Money still free in the last planned month once every deficit the plan could cover is covered.
+  const last = planned.length - 1;
   const spare = rows
     .filter((r) => !r.isSavings && !r.protected && r.bal[last] !== undefined)
     .map((r) => ({ id: r.id, name: r.name, budgeted: r.orig[last], capacity: capacity(r, last) }))

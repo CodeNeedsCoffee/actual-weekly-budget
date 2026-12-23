@@ -171,6 +171,30 @@ export function buildApp({ token, actual, splitRules = [], forecastConfig = {}, 
   };
   const incomeOpts = { baseIncome: fcfg.baseIncome ?? {}, excludeIncome: fcfg.excludeIncome ?? ['starting balances'] };
 
+  // Writes a plan's budgets. The entry is logged first, so whatever happens half way can still be undone.
+  // If a write fails, the ones already made are put back; the entry stays only when that fails too.
+  async function applyEntry(entry) {
+    balancingLog.add(entry);
+    const tried = [];
+    try {
+      for (const c of entry.cells) {
+        tried.push(c);
+        await actual.setBudget(c.month, c.categoryId, c.to);
+      }
+      return null;
+    } catch (err) {
+      app.log.error(err);
+    }
+    try {
+      for (const c of tried) await actual.setBudget(c.month, c.categoryId, c.from);
+      balancingLog.remove(entry.id);
+      return { error: 'a write failed, nothing was changed' };
+    } catch (err) {
+      app.log.error(err);
+      return { error: 'a write failed half way, undo it from the history', logId: entry.id };
+    }
+  }
+
   async function buildPlan(from, to) {
     const months = await actual.balancingMonths(monthsBetween(from, to), incomeOpts);
     const plan = planExtraIncome({ months, used: balancingLog.used() });
@@ -186,7 +210,9 @@ export function buildApp({ token, actual, splitRules = [], forecastConfig = {}, 
   async function flaggedMonths(from, to) {
     const savings = (fcfg.savingsCategory ?? 'Savings').toLowerCase();
     const protectedNames = new Set((fcfg.protect ?? []).map((n) => n.toLowerCase()));
-    return (await actual.balancingMonths(monthsBetween(from, to), incomeOpts)).map((m) => ({
+    // Months after `to`, up to the current one, are read as well: they limit what a category can give up.
+    const current = actual.today().slice(0, 7);
+    const months = (await actual.balancingMonths(monthsBetween(from, current > to ? current : to), incomeOpts)).map((m) => ({
       month: m.month,
       cats: m.cats.map((c) => ({
         ...c,
@@ -194,10 +220,11 @@ export function buildApp({ token, actual, splitRules = [], forecastConfig = {}, 
         protected: protectedNames.has(c.name.toLowerCase()),
       })),
     }));
+    return { months, lookahead: months.filter((m) => m.month > to).length };
   }
 
   async function buildRebalance(from, to, includeSavings) {
-    const plan = planRebalance({ months: await flaggedMonths(from, to), includeSavings });
+    const plan = planRebalance({ ...(await flaggedMonths(from, to)), includeSavings });
     return { ...plan, id: planId(plan.cells), from, to, includeSavings };
   }
 
@@ -221,9 +248,9 @@ export function buildApp({ token, actual, splitRules = [], forecastConfig = {}, 
     const plan = await buildRebalance(r.from, r.to, req.body?.includeSavings === true);
     if (req.body?.id !== plan.id) return reply.code(409).send({ error: 'plan changed since the preview', id: plan.id });
     if (plan.cells.length === 0) return { ok: true, applied: 0 };
-    for (const c of plan.cells) await actual.setBudget(c.month, c.categoryId, c.to);
     const entry = { id: `rebalance-${Date.now()}`, at: new Date().toISOString(), kind: 'rebalance', used: {}, moved: plan.total, cells: plan.cells };
-    balancingLog.add(entry);
+    const failed = await applyEntry(entry);
+    if (failed) return reply.code(500).send(failed);
     return { ok: true, applied: plan.cells.length, total: plan.total, logId: entry.id };
   });
 
@@ -239,7 +266,7 @@ export function buildApp({ token, actual, splitRules = [], forecastConfig = {}, 
 
   // ---- Savings sweep: move free budget (left after overspent categories are covered) into Savings ----
   async function buildSweep(month, amount) {
-    const plan = planSweep({ months: await flaggedMonths(month, month), amount });
+    const plan = planSweep({ ...(await flaggedMonths(month, month)), amount });
     if (plan.error) return plan;
     // Moving real cash to the Savings account must not cause a bounce in the next 14 days.
     let cash = null;
@@ -274,9 +301,9 @@ export function buildApp({ token, actual, splitRules = [], forecastConfig = {}, 
     if (plan.error) return reply.code(422).send(plan);
     if (req.body?.id !== plan.id) return reply.code(409).send({ error: 'plan changed since the preview', id: plan.id });
     if (plan.cells.length === 0) return { ok: true, applied: 0 };
-    for (const c of plan.cells) await actual.setBudget(c.month, c.categoryId, c.to);
     const entry = { id: `sweep-${Date.now()}`, at: new Date().toISOString(), kind: 'sweep', used: {}, moved: plan.total, cells: plan.cells };
-    balancingLog.add(entry);
+    const failed = await applyEntry(entry);
+    if (failed) return reply.code(500).send(failed);
     return { ok: true, applied: plan.cells.length, total: plan.total, logId: entry.id };
   });
 
@@ -294,11 +321,11 @@ export function buildApp({ token, actual, splitRules = [], forecastConfig = {}, 
     const plan = await buildPlan(r.from, r.to);
     if (req.body?.id !== plan.id) return reply.code(409).send({ error: 'plan changed since the preview', id: plan.id });
     if (plan.cells.length === 0) return reply.code(200).send({ ok: true, applied: 0 });
-    for (const c of plan.cells) await actual.setBudget(c.month, c.categoryId, c.to);
     const used = {};
     for (const c of plan.cells) used[c.month] = (used[c.month] ?? 0) + (c.to - c.from);
     const entry = { id: `apply-${Date.now()}`, at: new Date().toISOString(), kind: 'apply', used, cells: plan.cells };
-    balancingLog.add(entry);
+    const failed = await applyEntry(entry);
+    if (failed) return reply.code(500).send(failed);
     return { ok: true, applied: plan.cells.length, total: plan.totalAllocated, logId: entry.id };
   });
 
@@ -330,7 +357,9 @@ export function buildApp({ token, actual, splitRules = [], forecastConfig = {}, 
     const conflicts = [];
     let restored = 0;
     for (const c of entry.cells) {
-      if (current.get(`${c.month}|${c.categoryId}`) !== c.to) {
+      const amount = current.get(`${c.month}|${c.categoryId}`);
+      if (amount === c.from) continue; // already back (a change that stopped half way, or an earlier undo)
+      if (amount !== c.to) {
         conflicts.push({ month: c.month, categoryId: c.categoryId, name: c.name });
         continue;
       }

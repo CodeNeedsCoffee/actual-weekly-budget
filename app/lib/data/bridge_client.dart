@@ -200,8 +200,18 @@ class BridgeClient {
     }
     if (res.statusCode == 401) throw BridgeException('Token rejected');
     if (res.statusCode == 409) throw BridgeException(conflict);
+    if (res.statusCode == 500 && path.endsWith('/apply')) throw BridgeException(_applyError(res.body));
     if (res.statusCode != 200) throw BridgeException('Bridge error ${res.statusCode}');
     return jsonDecode(res.body) as Map<String, dynamic>;
+  }
+
+  /// Whether a failed apply left the budget untouched matters, so the bridge's reason is shown.
+  static String _applyError(String body) {
+    try {
+      final error = (jsonDecode(body) as Map<String, dynamic>)['error'];
+      if (error is String && error != 'internal error') return 'Could not apply: $error';
+    } catch (_) {}
+    return 'Bridge error 500';
   }
 
   Future<void> applyBalancing(BalanceProposal p) async {

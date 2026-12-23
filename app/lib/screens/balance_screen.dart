@@ -75,6 +75,7 @@ class _BalanceScreenState extends State<BalanceScreen> {
       if (done != null && mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(done)));
     } on BridgeException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      if (mounted) await _load(); // a failed apply may have left an entry to undo
     } finally {
       if (mounted) setState(() => _busy = false);
     }

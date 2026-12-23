@@ -141,6 +141,12 @@ void balancingTests() {
     expect(seen, ['GET /balancing/proposal', 'POST /balancing/apply', 'POST /balancing/revert']);
   });
 
+  test('a failed apply says whether anything was changed', () async {
+    final c = BridgeClient(baseUrl: 'https://h:1', token: 't', client: MockClient((_) async => http.Response('{"error":"a write failed, nothing was changed"}', 500)));
+    await expectLater(c.applyBalancing(BalanceProposal(id: 'i', from: 'a', to: 'b', total: 1, months: [])),
+        throwsA(predicate((e) => e is BridgeException && e.message.contains('nothing was changed'))));
+  });
+
   test('a stale plan is reported readably', () async {
     final c = BridgeClient(baseUrl: 'https://h:1', token: 't', client: MockClient((_) async => http.Response('{}', 409)));
     expect(

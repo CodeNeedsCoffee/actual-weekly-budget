@@ -15,7 +15,7 @@ Set `FORECAST_CONFIG_FILE` to a JSON file (kept out of git; see `bridge/forecast
 - `buffer` (cents), `variablePerDay` (everyday spending paid from Checking), `incomeLateDays` (default 7).
 - `items`: estimates for things Actual has no schedule for (paychecks, unscheduled bills): `{ name, amount (cents, + income / - bill), dayOfMonth: [..] }`.
 
-How it works: the 14-day forecast uses worst-case amounts for "approximately" and "between" schedules, and shows the low point with and without income. Card schedules are listed separately, since they hit Checking only when the card is paid. The payoff advisor uses the stated amounts, looks 21 days ahead, and reports `safeNow` (survives a paycheck up to `incomeLateDays` late) and `safeTotal` (if income arrives on time).
+How it works: the 14-day forecast uses worst-case amounts for "approximately" and "between" schedules, and shows the low point with and without income. Card schedules are listed separately, since they hit Checking only when the card is paid. A bill with no account is counted against Checking and income with no account is left out, each with a warning. The payoff advisor uses the stated amounts, looks 21 days ahead, and reports `safeNow` (survives a paycheck, scheduled in Actual or listed in `items`, up to `incomeLateDays` late) and `safeTotal` (if income arrives on time).
 
 ## Month-end helper (extra-income pool)
 Config keys (same file as the forecast): `balancingFrom` (first month, `YYYY-MM`), optional `baseIncome` (`{ "<income category>": cents }`, overrides the budgeted income base), `excludeIncome` (income categories to ignore, default `starting balances`).
@@ -23,13 +23,14 @@ Config keys (same file as the forecast): `balancingFrom` (first month, `YYYY-MM`
 - `GET /balancing/proposal` previews the plan (per-month extra, where it goes, overspend after); nothing is written.
 - `POST /balancing/apply { id, from, to }` writes it. The id must match the preview, so a changed plan is refused (409).
 - Applied amounts are logged in the bridge data directory (`balancing-log.json`), so the same extra income is never spent twice. `POST /balancing/record { month, amount }` marks extra income already spent outside the app.
+- Every apply is logged before the first budget is written. If a write fails, the earlier ones are put back; if that fails too, the entry stays in the history so it can be undone.
 - `POST /balancing/revert { id }` restores the previous amounts. A budget changed since is left alone and reported.
 
 ## Zero-sum rebalance
 Moves budget from categories with spare balance into overspent ones, biggest deficit first. Config keys: `protect` (category names it never takes from, such as rent or bills due soon) and `savingsCategory` (default `Savings`).
 - `GET /rebalance/proposal?from=&to=&includeSavings=0|1` previews; by default it covers only the month that just ended, because a positive balance in the current month may be a bill that has not hit yet.
 - `POST /rebalance/apply { id, from, to, includeSavings }` writes it (id must match the preview). It is logged, and `POST /balancing/revert` undoes it.
-- Rules: budgets never go below zero (only Savings may, and only when `includeSavings` is on, after every other donor); a donor is limited so it is not overspent in a later month through carryover; overspent categories are never donors.
+- Rules: budgets never go below zero (only Savings may, and only when `includeSavings` is on, after every other donor); a donor is limited so it is not overspent in a later month through carryover, up to and including the current month; overspent categories are never donors.
 - The bridge pulls changes from the server before reads (at most every few seconds), so edits made in the Actual app are picked up.
 
 ## Savings sweep

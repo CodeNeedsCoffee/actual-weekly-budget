@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 // Remembers which extra income has been spent, so a plan is never applied twice, and the previous
@@ -7,7 +7,8 @@ export function createLog(path) {
   const load = () => (existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : { entries: [] });
   const save = (log) => {
     mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, JSON.stringify(log, null, 1));
+    writeFileSync(`${path}.tmp`, JSON.stringify(log, null, 1));
+    renameSync(`${path}.tmp`, path); // never leaves a half-written log
   };
   return {
     entries: () => load().entries,

@@ -161,7 +161,7 @@ test('forecast and payoff endpoints use the configured account names', async () 
   assert.equal(noCard.statusCode, 422);
 });
 
-test('balancing: preview, apply once, replay is empty, revert restores', async () => {
+test('balancing: preview, apply once, replay is empty, revert leaves later edits alone', async (t) => {
   const log = createLog(join(mkdtempSync(join(tmpdir(), 'app-')), 'log.json'));
   const a = buildApp({ token: 'tok1', actual: fake, balancingLog: log, forecastConfig: { balancingFrom: '2026-08' } });
   const get = (url) => a.inject({ method: 'GET', url, headers: auth });
@@ -180,10 +180,14 @@ test('balancing: preview, apply once, replay is empty, revert restores', async (
   const again = (await get('/balancing/proposal?from=2026-08&to=2026-08')).json();
   assert.equal(again.totalAllocated, 0);
 
-  // Revert: current budget (fake) still shows the old amount, so the cell reads as changed -> conflict, kept.
+  // Revert: someone set another amount since, so that budget is left alone and the entry is kept.
+  const original = fake.balancingMonths;
+  fake.balancingMonths = async () => (await original()).map((m) => ({ ...m, cats: m.cats.map((c) => ({ ...c, budgeted: 7777 })) }));
+  t.after(() => { fake.balancingMonths = original; });
   const rev = await post('/balancing/revert', { id: done.json().logId });
   assert.equal(rev.json().ok, false);
   assert.equal(rev.json().conflicts.length, 1);
+  fake.balancingMonths = original;
   assert.equal((await post('/balancing/revert', { id: 'nope' })).statusCode, 404);
 
   assert.equal((await post('/balancing/record', { month: '2026-08', amount: 100 })).statusCode, 200);
@@ -313,4 +317,97 @@ test('security: internal errors never leak details', async () => {
   assert.equal(res.statusCode, 500);
   assert.deepEqual(res.json(), { error: 'internal error' });
   assert.equal((await a.inject({ method: 'POST', url: '/sync', headers: { ...auth, 'content-type': 'application/json' }, payload: 'x'.repeat(40000) })).statusCode, 413);
+});
+
+// A small budget that really stores what is written. `Spare` had 10000 left in October, carried it into
+// November and has spent 8000 of it there.
+function storedBudget({ failAt = [] } = {}) {
+  const budgets = { '2026-10': { spare: 10000, over: 0, sav: 0 }, '2026-11': { spare: 0, over: 0, sav: 0 } };
+  const balances = {
+    '2026-10': () => ({ spare: budgets['2026-10'].spare, over: budgets['2026-10'].over - 5000, sav: budgets['2026-10'].sav }),
+    '2026-11': () => ({ spare: budgets['2026-10'].spare + budgets['2026-11'].spare - 8000, over: 0, sav: 0 }),
+  };
+  let writes = 0;
+  const log = createLog(join(mkdtempSync(join(tmpdir(), 'st-')), 'log.json'));
+  const actual = {
+    ...fake,
+    today: () => '2026-11-24',
+    balancingMonths: async (months) => months.map((month) => ({
+      month,
+      surplus: month === '2026-10' ? 3000 : 0,
+      cats: [['spare', 'Spare', true], ['over', 'Over', false], ['sav', 'Savings', false]].map(([id, name, carryover]) => (
+        { id, name, carryover, budgeted: budgets[month][id], balance: balances[month]()[id] })),
+    })),
+    setBudget: async (month, id, cents) => {
+      if (failAt.includes(++writes)) throw new Error('write failed');
+      budgets[month][id] = cents;
+    },
+  };
+  const a = buildApp({ token: 'tok1', actual, balancingLog: log, forecastConfig: { balancingFrom: '2026-10' } });
+  return {
+    budgets,
+    balances,
+    log,
+    get: async (url) => (await a.inject({ method: 'GET', url, headers: auth })).json(),
+    post: (url, payload) => a.inject({ method: 'POST', url, headers: auth, payload }),
+  };
+}
+
+test('rebalance and sweep leave alone what a category already spent from carryover this month', async () => {
+  const b = storedBudget();
+  const prev = await b.get('/rebalance/proposal');
+  assert.equal(prev.total, 2000); // not 5000: November has only 2000 of October's money left
+  assert.ok(prev.cells.every((c) => c.month === '2026-10'));
+  assert.deepEqual(prev.overspentAfter, [{ month: '2026-10', amount: -3000 }]);
+  assert.equal((await b.post('/rebalance/apply', { id: prev.id })).json().ok, true);
+  assert.equal(b.balances['2026-11']().spare, 0);
+  const sweep = await b.get('/sweep/proposal');
+  assert.equal(sweep.month, '2026-10');
+  assert.equal(sweep.free, 0);
+});
+
+test('an apply that fails half way puts the earlier budgets back and leaves no history', async () => {
+  const b = storedBudget({ failAt: [2] });
+  const prev = await b.get('/rebalance/proposal');
+  const res = await b.post('/rebalance/apply', { id: prev.id });
+  assert.equal(res.statusCode, 500);
+  assert.match(res.json().error, /nothing was changed/);
+  assert.deepEqual(b.budgets['2026-10'], { spare: 10000, over: 0, sav: 0 });
+  assert.deepEqual(b.log.entries(), []);
+});
+
+test('when putting it back fails too, the entry stays, counts as spent and can be undone', async () => {
+  const b = storedBudget({ failAt: [2, 3] });
+  const prev = await b.get('/rebalance/proposal');
+  const res = await b.post('/rebalance/apply', { id: prev.id });
+  assert.match(res.json().error, /half way/);
+  assert.notDeepEqual(b.budgets['2026-10'], { spare: 10000, over: 0, sav: 0 });
+  const undo = await b.post('/balancing/revert', { id: res.json().logId });
+  assert.deepEqual(undo.json(), { ok: true, restored: 1, conflicts: [] });
+  assert.deepEqual(b.budgets['2026-10'], { spare: 10000, over: 0, sav: 0 });
+  assert.deepEqual(b.log.entries(), []);
+
+  const x = storedBudget({ failAt: [1, 2] });
+  const extra = await x.get('/balancing/proposal');
+  assert.equal(extra.totalAllocated, 3000);
+  await x.post('/balancing/apply', { id: extra.id });
+  assert.equal((await x.get('/balancing/proposal')).totalAllocated, 0); // never offered twice
+});
+
+test('payoff: a paycheck scheduled in Actual is also treated as possibly late', async () => {
+  const actual = {
+    ...fake,
+    today: () => '2026-11-24',
+    forecastInputs: async () => ({
+      accounts: [{ id: 'chk', name: 'Checking', balance: 400000 }, { id: 'card', name: 'Big Card', balance: -500000 }],
+      schedules: [
+        { id: 'p', name: 'Pay', accountId: 'chk', amount: 300000, op: 'is', dateCfg: '2026-11-30', nextDate: '2026-11-30' },
+        { id: 'r', name: 'Rent', accountId: 'chk', amount: -250000, op: 'is', dateCfg: '2026-12-01', nextDate: '2026-12-01' },
+      ],
+    }),
+  };
+  const a = buildApp({ token: 'tok1', actual, forecastConfig: { payoffCard: 'big card', buffer: 100000 } });
+  const p = (await a.inject({ method: 'GET', url: '/payoff', headers: auth })).json();
+  assert.equal(p.safeNow, 50000); // rent leaves 150000 until the late paycheck, minus the buffer
+  assert.equal(p.safeTotal, 300000);
 });
