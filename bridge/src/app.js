@@ -386,7 +386,11 @@ export function buildApp({ token, actual, splitRules = [], forecastConfig = {}, 
       actual.listCategories(),
     ]);
     const names = new Map(cats.map((c) => [c.id, c.name]));
+    const uses = new Map();
+    for (const h of history) if (names.has(h.categoryId)) uses.set(h.categoryId, (uses.get(h.categoryId) ?? 0) + 1);
     return {
+      // Categories by how often they were used in the last year, so the app can offer the likely ones first.
+      frequent: [...uses].sort((a, b) => b[1] - a[1]).map(([id]) => id),
       transactions: txs.map((t) => {
         const s = suggestCategory(t.payee, history);
         const name = s && names.get(s.categoryId);
@@ -412,6 +416,19 @@ export function buildApp({ token, actual, splitRules = [], forecastConfig = {}, 
       return reply.code(400).send({ error: 'unknown categoryId' });
     }
     await actual.setCategory(req.params.id, categoryId);
+    return { ok: true };
+  });
+
+  // Undo of the two routes around this one. Body: what was saved, { categoryId } or { split: true }.
+  app.post('/transactions/:id/uncategorize', async (req, reply) => {
+    const { categoryId, split } = req.body ?? {};
+    if (split === true ? categoryId !== undefined : typeof categoryId !== 'string' || !categoryId) {
+      return reply.code(400).send({ error: 'categoryId or split: true required' });
+    }
+    await actual.refresh?.(); // a change made elsewhere since must not be overwritten
+    const res = await actual.uncategorize(req.params.id, split === true ? { split: true } : { categoryId });
+    if (res.error === 'not found') return reply.code(404).send(res);
+    if (res.error) return reply.code(409).send(res);
     return { ok: true };
   });
 

@@ -17,6 +17,11 @@ Set `FORECAST_CONFIG_FILE` to a JSON file (kept out of git; see `bridge/forecast
 
 How it works: the 14-day forecast uses worst-case amounts for "approximately" and "between" schedules, and shows the low point with and without income. Card schedules are listed separately, since they hit Checking only when the card is paid. A bill with no account is counted against Checking and income with no account is left out, each with a warning. The payoff advisor uses the stated amounts, looks 21 days ahead, and reports `safeNow` (survives a paycheck, scheduled in Actual or listed in `items`, up to `incomeLateDays` late) and `safeTotal` (if income arrives on time).
 
+## Sorting purchases
+- `GET /transactions/uncategorized` lists them with suggestions, plus `frequent`: category ids by use over the last year.
+- `POST /transactions/:id/category { categoryId }` and `POST /transactions/:id/split { parts }` save one.
+- `POST /transactions/:id/uncategorize` undoes either: send what was saved, `{ categoryId }` or `{ split: true }`. If the transaction was changed since, it is left alone (409). Un-splitting uses the client's internal batch update, because deleting the parts one by one leaves a half-split transaction without its payee; check it again when the client version changes.
+
 ## Month-end helper (extra-income pool)
 Config keys (same file as the forecast): `balancingFrom` (first month, `YYYY-MM`), optional `baseIncome` (`{ "<income category>": cents }`, overrides the budgeted income base), `excludeIncome` (income categories to ignore, default `starting balances`).
 

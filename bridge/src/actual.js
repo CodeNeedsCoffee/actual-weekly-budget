@@ -101,6 +101,35 @@ export async function splitExisting(client, internal, id, parts) {
   return { ok: true };
 }
 
+// Puts a transaction back in the inbox: clears its category, or merges its split parts back into one.
+// `expected` is what the caller saved ({ categoryId } or { split: true }); anything else means it was changed
+// since, so it is left alone. The parts go and the parent is restored in one batch (also not a public API):
+// deleting them one by one leaves a half-split transaction, and splitting had moved the payee to the parts.
+export async function uncategorizeExisting(client, internal, id, expected) {
+  const { data } = await client.runQuery(client.q('transactions').filter({ id }).select(['*']).options({ splits: 'all' }));
+  const t = data.find((x) => x.id === id);
+  if (!t) return { error: 'not found' };
+  if (t.is_child) return { error: 'changed since' };
+  if (!t.is_parent) {
+    if (expected.split) return t.category ? { error: 'changed since' } : { ok: true };
+    if (!t.category) return { ok: true }; // already back
+    if (t.category !== expected.categoryId) return { error: 'changed since' };
+    await client.updateTransaction(id, { category: null });
+    return { ok: true };
+  }
+  if (!expected.split) return { error: 'changed since' };
+  const { data: parts } = await client.runQuery(
+    client.q('transactions').filter({ parent_id: id }).select(['id', 'payee']).options({ splits: 'all' }),
+  );
+  const payees = new Set(parts.map((p) => p.payee));
+  if (parts.length === 0 || (!t.payee && payees.size > 1)) return { error: 'changed since' };
+  await internal.send('transactions-batch-update', {
+    deleted: parts.map((p) => ({ id: p.id })),
+    updated: [{ id, is_parent: false, category: null, error: null, payee: t.payee ?? parts[0].payee }],
+  });
+  return { ok: true };
+}
+
 // Open, on-budget accounts that use a bank sync source, with freshness info.
 export async function readSyncStatus(client, nowMs) {
   const { data: accounts } = await client.runQuery(
@@ -203,6 +232,7 @@ export async function createActual(cfg) {
     setCategory: async (id, categoryId) => {
       await api.updateTransaction(id, { category: categoryId });
     },
+    uncategorize: (id, expected) => uncategorizeExisting(api, apiCjs.internal, id, expected),
     splitTransaction: (id, parts) => splitExisting(api, apiCjs.internal, id, parts),
     syncStatus: () => readSyncStatus(api, Date.now()),
     runSync: async (accountId) => {

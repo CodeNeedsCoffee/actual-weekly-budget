@@ -98,6 +98,8 @@ export function forecast({ today, days = 14, checkingBalance, savingsBalance = 0
   const lowWith = low('balanceWith');
   const status = lowWithout.amount < 0 ? 'bounce' : lowWithout.amount < buffer ? 'tight' : 'ok';
   const shortfall = Math.max(0, buffer - lowWithout.amount);
+  // The money has to be there before the first day under the buffer, which can be earlier than the lowest day.
+  const firstBelow = path.find((p) => p.balanceWithout < buffer)?.date;
   const move = Math.min(shortfall, Math.max(0, savingsBalance));
 
   return {
@@ -108,7 +110,7 @@ export function forecast({ today, days = 14, checkingBalance, savingsBalance = 0
     status,
     lowWithoutIncome: lowWithout,
     lowWithIncome: lowWith,
-    fix: shortfall > 0 ? { moveFromSavings: move, before: lowWithout.date, stillShort: shortfall - move } : null,
+    fix: shortfall > 0 ? { moveFromSavings: move, before: firstBelow, stillShort: shortfall - move } : null,
     path,
     cardItems,
     cardTotal: cardItems.reduce((s, e) => s + e.amount, 0),

@@ -24,6 +24,7 @@ const fake = {
     { payee: 'Greenfield #2', categoryId: 'c1' },
   ],
   splitTransaction: async (id, parts) => (id === 'gone' ? { error: 'not found' } : id === 'done' ? { error: 'already split' } : (fake.split = [id, parts], { ok: true })),
+  uncategorize: async (id, expected) => (id === 'gone' ? { error: 'not found' } : id === 'moved' ? { error: 'changed since' } : (fake.undone = [id, expected], { ok: true })),
   syncStatus: async () => [{ id: 'a1', name: 'Checking', lastSync: '2026-11-24T00:00:00.000Z', hoursAgo: 3, latestTransaction: '2026-11-23', stale: false }],
   runSync: async (accountId) => (accountId === 'bad' ? { ok: false, error: 'bank unreachable' } : { ok: true }),
   forecastInputs: async () => ({
@@ -108,6 +109,25 @@ test('categorizing validates the category and writes it', async () => {
   assert.equal((await post({ categoryId: 'nope' })).statusCode, 400);
   assert.equal((await post({ categoryId: 'c2' })).statusCode, 200);
   assert.deepEqual(fake.last, ['t1', 'c2']);
+});
+
+test('undoing a category or a split passes on what was saved, and refuses anything unclear', async () => {
+  const a = app();
+  const post = (id, body) => a.inject({ method: 'POST', url: `/transactions/${id}/uncategorize`, headers: auth, payload: body });
+  assert.equal((await post('t1', { categoryId: 'c2' })).statusCode, 200);
+  assert.deepEqual(fake.undone, ['t1', { categoryId: 'c2' }]);
+  assert.equal((await post('t1', { split: true })).statusCode, 200);
+  assert.deepEqual(fake.undone, ['t1', { split: true }]);
+  assert.equal((await post('t1', {})).statusCode, 400);
+  assert.equal((await post('t1', { split: true, categoryId: 'c1' })).statusCode, 400);
+  assert.equal((await post('gone', { split: true })).statusCode, 404);
+  assert.equal((await post('moved', { categoryId: 'c1' })).statusCode, 409);
+});
+
+test('the inbox lists the most used categories first', async () => {
+  const history = async () => ['c2', 'c1', 'c2', 'deleted', 'deleted', 'deleted'].map((categoryId) => ({ payee: 'x', categoryId }));
+  const res = await buildApp({ token: 'tok1', actual: { ...fake, history } }).inject({ method: 'GET', url: '/transactions/uncategorized', headers: auth });
+  assert.deepEqual(res.json().frequent, ['c2', 'c1']);
 });
 
 test('split validates parts and maps adapter errors', async () => {

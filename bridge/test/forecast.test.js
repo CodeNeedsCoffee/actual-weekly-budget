@@ -48,7 +48,7 @@ test('income is excluded from the without-income line, and a bounce is flagged w
   assert.equal(fc.lowWithoutIncome.amount, 400000 - 330000 - 90000);
   assert.ok(fc.lowWithIncome.amount > fc.lowWithoutIncome.amount);
   assert.equal(fc.fix.moveFromSavings, 100000 + 20000);
-  assert.equal(fc.fix.before, '2026-12-06');
+  assert.equal(fc.fix.before, '2026-12-01'); // rent already leaves less than the buffer
   assert.equal(fc.fix.stillShort, 0);
 });
 
@@ -103,4 +103,12 @@ test('a bill with no account counts against Checking; income with no account is 
   assert.equal(fc.path.at(-1).balanceWith, 20000);
   assert.equal(fc.cardTotal, 0);
   assert.equal(fc.warnings.length, 2);
+});
+
+test('the savings move is due before the first day under the buffer, not the lowest one', () => {
+  const bill = (id, day, amount) => ({ id, name: id, accountId: 'chk', amount, op: 'is', dateCfg: day, nextDate: day, completed: false });
+  const fc = forecast({ today: '2026-12-01', checkingBalance: 150000, savingsBalance: 900000, checkingId: 'chk', schedules: [bill('a', '2026-12-03', -100000), bill('b', '2026-12-10', -20000)] });
+  assert.equal(fc.lowWithoutIncome.date, '2026-12-10');
+  assert.equal(fc.fix.before, '2026-12-03');
+  assert.equal(fc.fix.moveFromSavings, 70000);
 });
