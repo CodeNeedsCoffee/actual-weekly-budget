@@ -2,39 +2,55 @@ import 'package:flutter/material.dart';
 
 import '../data/bridge_client.dart';
 import '../data/settings.dart';
+import '../theme.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key, required this.client, required this.onDisconnect});
   final BridgeClient client;
   final VoidCallback onDisconnect;
 
+  Future<void> _change(BuildContext context) async {
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('Connect to another server?'),
+        content: Text('This phone forgets the address and token, so have them ready. Your budget stays as it is.', style: context.text.bodyLarge),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('Forget and change')),
+        ],
+      ),
+    );
+    if (sure != true || !context.mounted) return;
+    Navigator.of(context).pop();
+    onDisconnect();
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('Settings')),
-        body: ListView(padding: const EdgeInsets.all(16), children: [
-          Text('Theme', style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 8),
+        body: ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 20), children: [
+          Text('Light or dark', style: context.text.titleMedium),
+          const SizedBox(height: 4),
           ValueListenableBuilder<ThemeMode>(
             valueListenable: themeMode,
-            builder: (_, mode, _) => SegmentedButton<ThemeMode>(
-              segments: const [
-                ButtonSegment(value: ThemeMode.system, label: Text('System')),
-                ButtonSegment(value: ThemeMode.light, label: Text('Light')),
-                ButtonSegment(value: ThemeMode.dark, label: Text('Dark')),
-              ],
-              selected: {mode},
-              onSelectionChanged: (s) => setThemeMode(s.first),
+            builder: (_, mode, _) => RadioGroup<ThemeMode>(
+              groupValue: mode,
+              onChanged: (m) => setThemeMode(m!),
+              child: Column(children: [
+                for (final (m, name) in const [(ThemeMode.system, 'Same as my phone'), (ThemeMode.light, 'Light'), (ThemeMode.dark, 'Dark')])
+                  RadioListTile(value: m, title: Text(name, style: context.text.bodyLarge), contentPadding: EdgeInsets.zero),
+              ]),
             ),
           ),
-          const SizedBox(height: 24),
-          Text('Bridge', style: Theme.of(context).textTheme.titleMedium),
-          ListTile(contentPadding: EdgeInsets.zero, title: Text(client.baseUrl), subtitle: const Text('Saved on this phone')),
-          OutlinedButton(
-            onPressed: () {
-              Navigator.of(context).pop();
-              onDisconnect();
-            },
-            child: const Text('Change bridge or token'),
+          const SizedBox(height: 20),
+          Text('Connection', style: context.text.titleMedium),
+          const SizedBox(height: 6),
+          Text(client.baseUrl, style: context.text.bodyLarge!.copyWith(color: context.scheme.onSurfaceVariant)),
+          const SizedBox(height: 12),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: FilledButton.tonal(onPressed: () => _change(context), child: const Text('Connect to another server')),
           ),
         ]),
       );

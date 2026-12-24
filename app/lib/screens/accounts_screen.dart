@@ -1,100 +1,64 @@
 import 'package:flutter/material.dart';
 
-import '../data/bridge_client.dart';
-import '../widgets/states.dart';
-import 'settings_screen.dart';
+import '../data/app_data.dart';
+import '../data/format.dart';
 import '../data/models.dart';
+import '../theme.dart';
+import '../widgets/common.dart';
+import '../widgets/states.dart';
 
-class AccountsScreen extends StatefulWidget {
-  const AccountsScreen({super.key, required this.client, this.onStaleChanged, this.onSynced, this.onDisconnect});
-  final BridgeClient client;
-  final ValueChanged<int>? onStaleChanged;
-  final VoidCallback? onSynced;
-  final VoidCallback? onDisconnect;
-  @override
-  State<AccountsScreen> createState() => _AccountsScreenState();
-}
+/// Whether each bank is still sending purchases, and a button to ask again.
+class AccountsScreen extends StatelessWidget {
+  const AccountsScreen({super.key, required this.data});
+  final AppData data;
 
-class _AccountsScreenState extends State<AccountsScreen> {
-  List<AccountSync>? _accounts;
-  String? _error;
-  bool _syncing = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
+  Future<void> _sync(BuildContext context) async {
+    final problem = await data.sync();
+    if (context.mounted) say(context, problem ?? 'Your banks are up to date');
   }
 
-  void _set(List<AccountSync> accounts) {
-    if (!mounted) return;
-    setState(() {
-      _accounts = accounts;
-      _error = null;
-    });
-    widget.onStaleChanged?.call(accounts.where((a) => a.stale).length);
-  }
-
-  Future<void> _load() async {
-    try {
-      _set(await widget.client.syncStatus());
-    } on BridgeException catch (e) {
-      if (mounted) setState(() => _error = e.message);
-    }
-  }
-
-  Future<void> _sync() async {
-    setState(() => _syncing = true);
-    try {
-      final r = await widget.client.sync();
-      _set(r.accounts);
-      if (!r.ok && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(r.error ?? 'Sync failed')));
-      }
-      if (r.ok) widget.onSynced?.call();
-    } on BridgeException catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
-    } finally {
-      if (mounted) setState(() => _syncing = false);
-    }
+  String _note(AccountSync a) {
+    final h = a.hoursAgo;
+    final last = a.latestTransaction;
+    return [
+      if (h == null) 'Has never updated' else if (a.stale) 'Hasn’t updated in ${span(h)}' else 'Updated ${span(h)} ago',
+      if (last != null) 'Last purchase: ${pastDayInline(DateTime.parse(last))}',
+    ].join('\n');
   }
 
   @override
-  Widget build(BuildContext context) {
-    final accounts = _accounts;
-    return Scaffold(
-      appBar: AppBar(title: const Text('Accounts'), actions: [
-        IconButton(onPressed: _syncing ? null : _load, icon: const Icon(Icons.refresh)),
-        IconButton(
-          tooltip: 'Settings',
-          icon: const Icon(Icons.settings),
-          onPressed: () => Navigator.of(context).push(MaterialPageRoute(
-              builder: (_) => SettingsScreen(client: widget.client, onDisconnect: widget.onDisconnect ?? () {}))),
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: data,
+        builder: (context, _) => Scaffold(
+          appBar: AppBar(title: const Text('Bank accounts')),
+          body: SlotView(
+            slot: data.accounts,
+            onRetry: data.loadAccounts,
+            builder: (context, accounts) => accounts.isEmpty
+                ? const Center(child: Text('No bank accounts are linked in Actual'))
+                : ListView(children: [
+                    OfflineNote(data: data, slot: data.accounts),
+                    for (final a in accounts)
+                      ListTile(
+                        minVerticalPadding: 14,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+                        leading: Icon(a.stale ? Icons.warning_amber_rounded : Icons.check_circle_outline, size: 26, color: a.stale ? context.tones.over : context.tones.good),
+                        title: Text(a.name, style: context.text.titleMedium),
+                        subtitle: Text(_note(a), style: context.text.bodyMedium!.copyWith(color: a.stale ? context.tones.over : context.scheme.onSurfaceVariant)),
+                      ),
+                    if (data.staleAccounts > 0)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+                        child: Text('If updating doesn’t help, the bank may want you to sign in again. You can do that in Actual.', style: context.text.bodyMedium),
+                      ),
+                  ]),
+          ),
+          bottomNavigationBar: BottomAction(
+            child: FilledButton(
+              onPressed: data.syncing ? null : () => _sync(context),
+              child: Text(data.syncing ? 'Asking your banks. This can take a minute…' : 'Update now', textAlign: TextAlign.center),
+            ),
+          ),
         ),
-      ]),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _syncing ? null : _sync,
-        icon: _syncing
-            ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-            : const Icon(Icons.sync),
-        label: Text(_syncing ? 'Syncing...' : 'Sync now'),
-      ),
-      body: _error != null
-          ? ErrorView(message: _error!, onRetry: _load)
-          : accounts == null
-              ? const Center(child: CircularProgressIndicator())
-              : accounts.isEmpty
-                  ? const EmptyView(icon: Icons.account_balance, message: 'No accounts found')
-                  : ListView(children: [
-                  for (final a in accounts)
-                    ListTile(
-                      leading: Icon(a.stale ? Icons.warning_amber : Icons.check_circle_outline,
-                          color: a.stale ? Theme.of(context).colorScheme.error : Colors.green),
-                      title: Text(a.name),
-                      subtitle: Text('Synced ${ago(a.hoursAgo)} · latest transaction ${a.latestTransaction ?? 'none'}'),
-                      trailing: a.stale ? const Text('Stale') : null,
-                    ),
-                ]),
-    );
-  }
+      );
 }

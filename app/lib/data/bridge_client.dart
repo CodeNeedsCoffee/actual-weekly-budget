@@ -80,10 +80,10 @@ class BridgeClient {
     }
     final res = await http.Response.fromStream(await _client.send(req).timeout(timeout));
     if (res.statusCode >= 300 && res.statusCode < 400) {
-      throw BridgeException('The bridge redirected the request. If it sits behind Cloudflare Access, check the service token.');
+      throw BridgeException('The server sent the app somewhere else. If it sits behind Cloudflare Access, check the service token.');
     }
     if (res.statusCode == 403) {
-      throw BridgeException('Blocked before reaching the bridge. If it sits behind Cloudflare Access, check the service token.');
+      throw BridgeException('The connection was blocked. If it sits behind Cloudflare Access, check the service token.');
     }
     return res;
   }
@@ -96,12 +96,12 @@ class BridgeClient {
       rethrow; // an address, redirect or access problem is not "offline"
     } catch (e) {
       final saved = cached ? await _saved(path) : null;
-      if (saved == null) throw BridgeException('Cannot reach the bridge');
+      if (saved == null) throw BridgeException('Can’t connect right now');
       offlineSince.value = saved.at;
       return jsonDecode(saved.body) as Map<String, dynamic>;
     }
-    if (res.statusCode == 401) throw BridgeException('Token rejected');
-    if (res.statusCode != 200) throw BridgeException('Bridge error ${res.statusCode}');
+    if (res.statusCode == 401) throw BridgeException('The server did not accept your token');
+    if (res.statusCode != 200) throw BridgeException(_serverError(res.statusCode));
     if (cached) {
       offlineSince.value = null;
       try {
@@ -139,15 +139,20 @@ class BridgeClient {
     }
   }
 
-  Future<List<CategoryWeek>> weekly() async {
-    final json = await _getJson('/weekly');
-    return [for (final c in json['categories'] as List) CategoryWeek.fromJson(c as Map<String, dynamic>)];
+  /// The copy saved by an earlier read, to show at once while the fresh one is on its way.
+  Future<T?> saved<T>(String path, T Function(Map<String, dynamic>) parse) async {
+    try {
+      final copy = await _saved(path);
+      return copy == null ? null : parse(jsonDecode(copy.body) as Map<String, dynamic>);
+    } catch (_) {
+      return null; // written by another version
+    }
   }
 
-  Future<List<InboxTransaction>> uncategorized() async {
-    final json = await _getJson('/transactions/uncategorized');
-    return [for (final t in json['transactions'] as List) InboxTransaction.fromJson(t as Map<String, dynamic>)];
-  }
+  Future<WeekView> weekly() async => WeekView.fromJson(await _getJson('/weekly'));
+  Future<WeekView?> savedWeekly() => saved('/weekly', WeekView.fromJson);
+
+  Future<Inbox> uncategorized() async => Inbox.fromJson(await _getJson('/transactions/uncategorized'));
 
   Future<List<BudgetCategory>> categories() async {
     final json = await _getJson('/categories');
@@ -158,7 +163,12 @@ class BridgeClient {
       _post('/transactions/$transactionId/category', {'categoryId': categoryId}, timeout: const Duration(seconds: 30));
 
   Future<void> split(String transactionId, List<Map<String, dynamic>> parts) =>
-      _post('/transactions/$transactionId/split', {'parts': parts}, timeout: const Duration(seconds: 30), conflict: 'Already split');
+      _post('/transactions/$transactionId/split', {'parts': parts}, timeout: const Duration(seconds: 30), conflict: 'That purchase was already split');
+
+  /// Undoes [setCategory] or [split]. Refused when the purchase was changed somewhere else since.
+  Future<void> uncategorize(String transactionId, {String? categoryId}) => _post(
+      '/transactions/$transactionId/uncategorize', categoryId == null ? {'split': true} : {'categoryId': categoryId},
+      timeout: const Duration(seconds: 30), conflict: 'It was changed somewhere else since');
 
   Future<List<AccountSync>> syncStatus() async {
     final json = await _getJson('/sync/status');
@@ -167,7 +177,7 @@ class BridgeClient {
 
   /// Runs the bank sync; a long call, so it waits up to two minutes.
   Future<SyncResult> sync() async {
-    final json = await _post('/sync', const {}, timeout: const Duration(minutes: 2), conflict: 'A sync is already running');
+    final json = await _post('/sync', const {}, timeout: const Duration(minutes: 2), conflict: 'Your banks are already being checked');
     return SyncResult(
       ok: json['ok'] as bool,
       error: json['error'] as String?,
@@ -175,7 +185,9 @@ class BridgeClient {
     );
   }
 
-  Future<Forecast> forecast() async => Forecast.fromJson(await _getJson('/forecast?days=14'));
+  static const _forecastPath = '/forecast?days=14';
+  Future<Forecast> forecast() async => Forecast.fromJson(await _getJson(_forecastPath));
+  Future<Forecast?> savedForecast() => saved(_forecastPath, Forecast.fromJson);
 
   Future<Payoff?> payoff() async {
     try {
@@ -191,15 +203,18 @@ class BridgeClient {
   Future<RebalanceProposal> rebalanceProposal({required bool includeSavings}) async =>
       RebalanceProposal.fromJson(await _getJson('/rebalance/proposal?includeSavings=${includeSavings ? 1 : 0}'));
 
-  Future<void> applyRebalance(RebalanceProposal p) async {
-    await _post('/rebalance/apply', {'id': p.id, 'from': p.from, 'to': p.to, 'includeSavings': p.includeSavings});
+  /// Applying returns the entry that undoes it, or null when there was nothing left to change.
+  Future<String?> applyRebalance(RebalanceProposal p) async {
+    final json = await _post('/rebalance/apply', {'id': p.id, 'from': p.from, 'to': p.to, 'includeSavings': p.includeSavings});
+    return json['logId'] as String?;
   }
 
   Future<SweepProposal> sweepProposal({int? amount}) async =>
       SweepProposal.fromJson(await _getJson('/sweep/proposal${amount == null ? '' : '?amount=$amount'}'));
 
-  Future<void> applySweep(SweepProposal p, {int? amount}) async {
-    await _post('/sweep/apply', {'id': p.id, 'month': p.month, 'amount': ?amount});
+  Future<String?> applySweep(SweepProposal p, {int? amount}) async {
+    final json = await _post('/sweep/apply', {'id': p.id, 'month': p.month, 'amount': ?amount});
+    return json['logId'] as String?;
   }
 
   Future<Recovery> recovery() async => Recovery.fromJson(await _getJson('/recovery'));
@@ -214,7 +229,7 @@ class BridgeClient {
     String path,
     Map<String, dynamic> body, {
     Duration timeout = const Duration(seconds: 60),
-    String conflict = 'The plan changed, refresh and review again',
+    String conflict = 'Something changed in your budget. Have another look first',
   }) async {
     final http.Response res;
     try {
@@ -222,27 +237,34 @@ class BridgeClient {
     } on BridgeException {
       rethrow;
     } catch (_) {
-      throw BridgeException('Cannot reach the bridge');
+      throw BridgeException('Can’t connect right now');
     }
-    if (_gatewayDown(res.statusCode)) throw BridgeException('Cannot reach the bridge');
-    if (res.statusCode == 401) throw BridgeException('Token rejected');
+    if (_gatewayDown(res.statusCode)) throw BridgeException('Can’t connect right now');
+    if (res.statusCode == 401) throw BridgeException('The server did not accept your token');
     if (res.statusCode == 409) throw BridgeException(conflict);
     if (res.statusCode == 500 && path.endsWith('/apply')) throw BridgeException(_applyError(res.body));
-    if (res.statusCode != 200) throw BridgeException('Bridge error ${res.statusCode}');
+    if (res.statusCode != 200) throw BridgeException(_serverError(res.statusCode));
     return jsonDecode(res.body) as Map<String, dynamic>;
   }
+
+  static String _serverError(int status) => switch (status) {
+        422 || 501 => 'This isn’t set up on your server yet',
+        429 => 'Too many tries. Wait a few minutes',
+        _ => 'The server had a problem ($status)',
+      };
 
   /// Whether a failed apply left the budget untouched matters, so the bridge's reason is shown.
   static String _applyError(String body) {
     try {
       final error = (jsonDecode(body) as Map<String, dynamic>)['error'];
-      if (error is String && error != 'internal error') return 'Could not apply: $error';
+      if (error is String && error != 'internal error') return 'That didn’t work: $error';
     } catch (_) {}
-    return 'Bridge error 500';
+    return _serverError(500);
   }
 
-  Future<void> applyBalancing(BalanceProposal p) async {
-    await _post('/balancing/apply', {'id': p.id, 'from': p.from, 'to': p.to});
+  Future<String?> applyBalancing(BalanceProposal p) async {
+    final json = await _post('/balancing/apply', {'id': p.id, 'from': p.from, 'to': p.to});
+    return json['logId'] as String?;
   }
 
   /// Returns the number of cells that could not be restored because they were changed since.
@@ -251,14 +273,11 @@ class BridgeClient {
     return (json['conflicts'] as List).length;
   }
 
-  Future<AffordResult> afford(int cents, String categoryId) async => AffordResult.fromJson(
-      await _post('/afford', {'amount': cents, 'categoryId': categoryId}, timeout: const Duration(seconds: 30)));
-
   Future<String> health() async {
     final json = await _getJson('/health', cached: false);
     // Without a valid token the bridge only says it is up, so a missing version means the token is wrong.
     final v = json['apiClientVersion'];
-    if (v is! String) throw BridgeException('Token rejected');
+    if (v is! String) throw BridgeException('The server did not accept your token');
     return v;
   }
 }

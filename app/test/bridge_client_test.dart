@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:weekly_budget/data/bridge_client.dart';
 import 'package:weekly_budget/data/cache.dart';
+import 'package:weekly_budget/data/format.dart';
 import 'package:weekly_budget/data/models.dart';
 
 void main() {
@@ -57,14 +58,14 @@ void inboxTests() {
           '{"transactions":[{"id":"a","date":"2026-11-20","amount":-500,"payee":"Shop","account":"Checking","suggestion":{"categoryId":"c","categoryName":"Groceries","reason":"r"}},{"id":"b","date":"2026-11-19","amount":-100,"payee":"X","account":"Checking","suggestion":null}]}',
           200)),
     );
-    final items = await c.uncategorized();
+    final items = (await c.uncategorized()).items;
     expect(items.first.suggestion?.categoryName, 'Groceries');
     expect(items.last.suggestion, isNull);
   });
 }
 
 void syncTests() {
-  test('syncStatus parses freshness and ago() formats it', () async {
+  test('syncStatus parses freshness and says how long ago', () async {
     final c = BridgeClient(
       baseUrl: 'https://h:1',
       token: 't',
@@ -74,11 +75,11 @@ void syncTests() {
     );
     final a = await c.syncStatus();
     expect(a.first.stale, isFalse);
-    expect(ago(a.first.hoursAgo), '3 h ago');
+    expect(span(a.first.hoursAgo!), '3 hours');
     expect(a.last.stale, isTrue);
-    expect(ago(a.last.hoursAgo), 'never');
-    expect(ago(0.2), 'just now');
-    expect(ago(72), '3 d ago');
+    expect(a.last.hoursAgo, isNull);
+    expect(span(0.2), 'less than an hour');
+    expect(span(72), '3 days');
   });
 
   test('sync returns bank errors without throwing', () async {
@@ -101,7 +102,7 @@ void forecastTests() {
       client: MockClient((req) async {
         if (req.url.path == '/forecast') {
           return http.Response(
-              '{"status":"tight","startBalance":800000,"buffer":100000,"lowWithoutIncome":{"date":"2026-12-06","amount":90000},"lowWithIncome":{"date":"2026-12-06","amount":190000},"fix":{"moveFromSavings":10000,"before":"2026-12-06","stillShort":0},"path":[{"date":"2026-12-01","items":[{"name":"Rent","amount":-330000,"kind":"bill"}],"balanceWith":470000,"balanceWithout":470000}],"cardTotal":-1400,"warnings":[]}',
+              '{"today":"2026-11-24","status":"tight","startBalance":800000,"buffer":100000,"lowWithoutIncome":{"date":"2026-12-06","amount":90000},"lowWithIncome":{"date":"2026-12-06","amount":190000},"fix":{"moveFromSavings":10000,"before":"2026-12-06","stillShort":0},"path":[{"date":"2026-12-01","items":[{"name":"Rent","amount":-330000,"kind":"bill"}],"balanceWith":470000,"balanceWithout":470000}],"cardTotal":-1400,"warnings":[]}',
               200);
         }
         return http.Response('{"card":"Card","cardOwed":500000,"safeNow":200000,"safeTotal":395000,"afterIncome":195000,"incomeLateDays":7}', 200);
@@ -334,7 +335,7 @@ void securityTests() {
       follow = req.followRedirects;
       return http.Response('', 302, headers: {'location': 'https://elsewhere.example/'});
     }));
-    await expectLater(c.balancingLog(), throwsA(predicate((e) => e is BridgeException && e.message.contains('redirected'))));
+    await expectLater(c.balancingLog(), throwsA(predicate((e) => e is BridgeException && e.message.contains('somewhere else'))));
     expect(follow, isFalse);
   });
 
@@ -368,7 +369,7 @@ void securityTests() {
     for (final call in <Future<Object?> Function()>[
       c.weekly,
       c.sync,
-      () => c.afford(100, 'c'),
+      () async => c.uncategorize('t', categoryId: 'c'),
       () async => c.setCategory('t', 'c'),
       () async => c.split('t', const []),
       () => c.revertBalancing('x'),
@@ -381,7 +382,7 @@ void securityTests() {
 
   test('health without a version means the token was not accepted', () async {
     final c = BridgeClient(baseUrl: 'https://h:1', token: 'wrong', client: MockClient((req) async => http.Response('{"ok":true}', 200)));
-    await expectLater(c.health(), throwsA(predicate((e) => e is BridgeException && e.message == 'Token rejected')));
+    await expectLater(c.health(), throwsA(predicate((e) => e is BridgeException && e.message.contains('token'))));
   });
 
   test('an address or redirect problem is reported, not mistaken for being offline', () async {

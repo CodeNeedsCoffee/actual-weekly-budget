@@ -33,9 +33,9 @@ void main() {
     addTearDown(() => lockAfter = const Duration(seconds: 30));
     await t.pumpWidget(const WeeklyBudgetApp());
     await _settle(t);
-    await t.tap(find.text('Accounts'));
+    await t.tap(find.text('More'));
     await t.pump();
-    await t.tap(find.byTooltip('Settings'));
+    await t.tap(find.text('Settings'));
     await _settle(t);
     expect(find.byType(SettingsScreen).hitTestable(), findsOneWidget);
   }

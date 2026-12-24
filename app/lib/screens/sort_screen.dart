@@ -1,0 +1,171 @@
+import 'package:flutter/material.dart';
+
+import '../data/app_data.dart';
+import '../data/format.dart';
+import '../data/models.dart';
+import '../data/sorter.dart';
+import '../theme.dart';
+import '../widgets/common.dart';
+import '../widgets/states.dart';
+
+/// One purchase at a time: "What was this for?"
+class SortScreen extends StatefulWidget {
+  const SortScreen({super.key, required this.data, required this.onDone});
+  final AppData data;
+  final VoidCallback onDone;
+  @override
+  State<SortScreen> createState() => _SortScreenState();
+}
+
+class _SortScreenState extends State<SortScreen> {
+  String? _allFor; // the purchase whose full list of budgets is open
+  AppData get _data => widget.data;
+  Sorter get _sorter => _data.sorter;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: _data,
+        builder: (context, _) {
+          final ready = _data.inbox.value != null && _data.categories.value != null;
+          final failed = _data.inbox.error != null ? _data.inbox : _data.categories;
+          return Scaffold(
+            appBar: AppBar(title: const Text('Sort'), actions: [
+              IconButton(tooltip: 'Refresh', onPressed: _data.inbox.loading ? null : _data.loadInbox, icon: const Icon(Icons.refresh)),
+              const SizedBox(width: 4),
+            ]),
+            body: !ready
+                ? SlotView(slot: failed, onRetry: _data.loadInbox, builder: (_, _) => const Center(child: CircularProgressIndicator()))
+                : Column(children: [
+                    if (_sorter.current != null) OfflineNote(data: _data, slot: _data.inbox),
+                    Expanded(child: _sorter.current == null ? _done(context) : _question(context, _sorter.current!)),
+                    if (_sorter.log.isNotEmpty || _sorter.problem != null) _bar(context),
+                  ]),
+          );
+        },
+      );
+
+  Widget _done(BuildContext context) {
+    final skipped = _sorter.skipped, all = _sorter.total;
+    return DoneView(
+      title: skipped == 0 ? 'All sorted' : '${all - skipped} of $all sorted',
+      message: skipped == 0 ? 'New purchases show up here when your bank sends them.' : 'The rest will wait here for you.',
+      actions: [
+        FilledButton(onPressed: widget.onDone, child: const Text('Back to this week')),
+        if (skipped > 0) TextButton(onPressed: _sorter.again, child: Text(skipped == 1 ? 'Show the one I skipped' : 'Show the $skipped I skipped')),
+      ],
+    );
+  }
+
+  /// The likely answers: the usual one, a known split, then the budgets used most.
+  List<ChoiceTile> _likely(InboxTransaction t, List<BudgetCategory> cats) {
+    final usual = t.suggestion, split = t.splitSuggestion;
+    final often = _data.inbox.value!.frequent;
+    final ids = [
+      if (t.amount > 0) for (final c in cats) if (c.isIncome) c.id,
+      ...often,
+      for (final b in _data.week.value?.active ?? const <CategoryWeek>[]) b.id,
+      for (final c in cats) c.id,
+    ];
+    final byId = {for (final c in cats) c.id: c.name};
+    final seen = <String>{?usual?.categoryId};
+    return [
+      if (usual != null) ChoiceTile(label: usual.categoryName, note: 'your usual', strong: true, onTap: () => _sorter.pick(Choice.category(usual.categoryId, usual.categoryName))),
+      if (split != null) ChoiceTile(label: _splitLabel(split), onTap: () => _sorter.pick(Choice.split(split.parts, 'two budgets'))),
+      for (final id in ids)
+        if (byId.containsKey(id) && seen.add(id)) ChoiceTile(label: byId[id]!, onTap: () => _sorter.pick(Choice.category(id, byId[id]!))),
+    ].take(4).toList();
+  }
+
+  /// The bridge writes "Split 50% Groceries + Household"; said out loud that is "Half Groceries, half Household".
+  String _splitLabel(SplitSuggestion s) {
+    final names = s.label.replaceFirst(RegExp(r'^Split\s+'), '').split(' + ').map((n) => n.replaceFirst(RegExp(r'^\d+(\.\d+)?%\s+'), '')).toList();
+    return s.parts.length == 2 && names.length == 2 && s.parts.any((p) => p['percent'] == 50) ? 'Half ${names[0]}, half ${names[1]}' : s.label;
+  }
+
+  Widget _question(BuildContext context, InboxTransaction t) {
+    final cats = _data.categories.value!.where((c) => t.amount > 0 || !c.isIncome).toList();
+    final all = _allFor == t.id;
+    final muted = context.text.bodyMedium!.copyWith(color: context.scheme.onSurfaceVariant);
+    final incoming = t.amount > 0;
+    return ListView(key: ValueKey(t.id), padding: const EdgeInsets.fromLTRB(20, 2, 20, 16), children: [
+      _Progress(done: _sorter.log.length, total: _sorter.total),
+      const SizedBox(height: 20),
+      Text(shopName(t.payee), maxLines: 3, overflow: TextOverflow.ellipsis, style: context.text.headlineSmall),
+      Text(incoming ? '+${money(t.amount)}' : money(t.amount.abs()), style: context.text.displaySmall!.copyWith(color: incoming ? context.tones.good : null)),
+      Text('${pastDay(DateTime.parse(t.date))}${t.account.isEmpty ? '' : ', ${incoming ? 'into' : 'from'} ${t.account}'}', style: muted),
+      const SizedBox(height: 20),
+      Semantics(header: true, child: Text(incoming ? 'What is this money?' : 'What was this for?', style: context.text.titleMedium)),
+      const SizedBox(height: 12),
+      if (all)
+        TileGrid(tiles: [
+          for (final c in [...cats]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase())))
+            ChoiceTile(label: c.name, onTap: () => _sorter.pick(Choice.category(c.id, c.name))),
+        ])
+      else
+        for (final o in _likely(t, cats)) Padding(padding: const EdgeInsets.only(bottom: 8), child: o),
+      Wrap(alignment: WrapAlignment.spaceAround, children: [
+        TextButton(onPressed: () => setState(() => _allFor = all ? null : t.id), child: Text(all ? 'Show fewer' : 'Something else')),
+        TextButton(onPressed: _sorter.skip, child: const Text('Skip for now')),
+      ]),
+    ]);
+  }
+
+  /// What happened to the last purchase, with Undo. It stays until the next one, so there is no rush.
+  Widget _bar(BuildContext context) {
+    final last = _sorter.log.lastOrNull;
+    final text = _sorter.problem ??
+        (last!.choice == null
+            ? 'Skipped'
+            : _sorter.isSaved(last.item)
+                ? 'Saved to ${last.choice!.label}'
+                : 'Saving to ${last.choice!.label}…');
+    final fg = context.scheme.onInverseSurface;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+      constraints: const BoxConstraints(minHeight: 56),
+      padding: const EdgeInsets.fromLTRB(18, 4, 4, 4),
+      decoration: BoxDecoration(color: context.scheme.inverseSurface, borderRadius: BorderRadius.circular(12)),
+      child: Row(children: [
+        Expanded(child: Semantics(liveRegion: true, child: Text(text, style: context.text.bodyMedium!.copyWith(color: fg)))),
+        if (last != null && _sorter.problem == null)
+          TextButton(
+            onPressed: _sorter.undo,
+            style: TextButton.styleFrom(foregroundColor: context.scheme.inversePrimary),
+            child: const Text('Undo'),
+          ),
+      ]),
+    );
+  }
+}
+
+class _Progress extends StatelessWidget {
+  const _Progress({required this.done, required this.total});
+  final int done, total;
+  @override
+  Widget build(BuildContext context) => Semantics(
+        label: 'Purchase ${done + 1} of $total',
+        child: total > 10
+            ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Meter(fraction: done / total, color: context.scheme.primary),
+                const SizedBox(height: 6),
+                ExcludeSemantics(child: Text('${done + 1} of $total', style: context.text.bodyMedium!.copyWith(color: context.scheme.onSurfaceVariant))),
+              ])
+            : Row(children: [
+                for (var i = 0; i < total; i++)
+                  Expanded(
+                    child: Container(
+                      height: 6,
+                      margin: EdgeInsets.only(left: i == 0 ? 0 : 6),
+                      decoration: BoxDecoration(
+                        color: i < done
+                            ? context.scheme.primary
+                            : i == done
+                                ? context.scheme.primary.withValues(alpha: .5)
+                                : context.tones.track,
+                        borderRadius: BorderRadius.circular(3),
+                      ),
+                    ),
+                  ),
+              ]),
+      );
+}

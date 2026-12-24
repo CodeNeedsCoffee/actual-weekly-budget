@@ -1,100 +1,101 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
+import '../data/app_data.dart';
 import '../data/bridge_client.dart';
-import '../data/models.dart';
-import 'accounts_screen.dart';
-import 'balance_screen.dart';
-import 'forecast_screen.dart';
-import 'inbox_screen.dart';
+import '../data/format.dart';
+import '../data/reminders.dart';
+import '../theme.dart';
+import 'ahead_screen.dart';
+import 'more_screen.dart';
+import 'sort_screen.dart';
 import 'week_screen.dart';
 
 class HomeShell extends StatefulWidget {
-  const HomeShell({super.key, required this.client, this.onDisconnect});
+  const HomeShell({super.key, required this.client, this.onDisconnect, this.reminders});
   final BridgeClient client;
   final VoidCallback? onDisconnect;
+  final Reminders? reminders;
   @override
   State<HomeShell> createState() => _HomeShellState();
 }
 
 class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
+  late final _data = AppData(widget.client, reminders: widget.reminders);
   int _index = 0;
-  int _stale = 0;
-  String _fcStatus = 'ok';
-  int _reload = 0; // bumps to rebuild the data screens after a sync
-  int _retry = 0; // bumps to rebuild every screen after being offline
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _data.loadAll();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _data.dispose();
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && widget.client.offlineSince.value != null) _tryAgain();
+    if (state != AppLifecycleState.resumed) return;
+    final loaded = _data.loadedAt;
+    final old = loaded == null || clock().difference(loaded) > const Duration(minutes: 5);
+    if (old || widget.client.offlineSince.value != null) _data.loadAll();
   }
 
-  void _tryAgain() => setState(() {
-        _reload++;
-        _retry++;
-      });
+  void _go(int i) => setState(() => _index = i);
+
+  void _disconnect() {
+    if (_data.reminderSet != null) _data.cancelReminder();
+    widget.onDisconnect?.call();
+  }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        body: IndexedStack(index: _index, children: [
-          WeekScreen(key: ValueKey('week$_reload'), client: widget.client),
-          InboxScreen(key: ValueKey('inbox$_reload'), client: widget.client),
-          ForecastScreen(key: ValueKey('forecast$_reload'), client: widget.client, onStatus: (s) => setState(() => _fcStatus = s)),
-          BalanceScreen(key: ValueKey('balance$_reload'), client: widget.client, onChanged: () => setState(() => _reload++)),
-          AccountsScreen(
-            key: ValueKey('accounts$_retry'),
-            client: widget.client,
-            onStaleChanged: (n) => setState(() => _stale = n),
-            onSynced: () => setState(() => _reload++),
-            onDisconnect: widget.onDisconnect,
+  Widget build(BuildContext context) => AnnotatedRegion<SystemUiOverlayStyle>(
+        value: Theme.of(context).brightness == Brightness.light ? SystemUiOverlayStyle.dark : SystemUiOverlayStyle.light,
+        child: PopScope(
+          canPop: _index == 0, // Back goes to this week first, then out
+          onPopInvokedWithResult: (done, _) {
+            if (!done) _go(0);
+          },
+          child: Scaffold(
+            body: IndexedStack(index: _index, children: [
+              WeekScreen(data: _data, onSort: () => _go(1), onAhead: () => _go(2)),
+              SortScreen(data: _data, onDone: () => _go(0)),
+              AheadScreen(data: _data),
+              MoreScreen(data: _data, onDisconnect: _disconnect),
+            ]),
+            bottomNavigationBar: ListenableBuilder(listenable: _data, builder: (context, _) => _bar(context)),
           ),
-        ]),
-        bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [
-          ValueListenableBuilder<DateTime?>(
-            valueListenable: widget.client.offlineSince,
-            builder: (context, since, _) => since == null
-                ? const SizedBox.shrink()
-                : Material(
-                    color: Theme.of(context).colorScheme.errorContainer,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                      child: Row(children: [
-                        const Icon(Icons.cloud_off, size: 18),
-                        const SizedBox(width: 8),
-                        Expanded(child: Text('Offline: showing data saved ${ago(DateTime.now().difference(since).inMinutes / 60)}')),
-                        TextButton(onPressed: _tryAgain, child: const Text('Try again')),
-                      ]),
-                    ),
-                  ),
-          ),
-          NavigationBar(
-          selectedIndex: _index,
-          onDestinationSelected: (i) => setState(() => _index = i),
-          destinations: [
-            const NavigationDestination(icon: Icon(Icons.calendar_view_week), label: 'This week'),
-            const NavigationDestination(icon: Icon(Icons.inbox), label: 'Inbox'),
-            NavigationDestination(
-              icon: Badge(isLabelVisible: _fcStatus != 'ok', backgroundColor: _fcStatus == 'bounce' ? Colors.red : Colors.orange, child: const Icon(Icons.timeline)),
-              label: 'Forecast',
-            ),
-            const NavigationDestination(icon: Icon(Icons.balance), label: 'Month end'),
-            NavigationDestination(
-              icon: Badge(isLabelVisible: _stale > 0, label: Text('$_stale'), child: const Icon(Icons.account_balance)),
-              label: 'Accounts',
-            ),
-          ],
         ),
-        ]),
       );
+
+  Widget _bar(BuildContext context) {
+    final sort = _data.sorter.unsorted;
+    final more = (_data.tidy.value?.questions ?? 0) > 0 ? 1 : 0;
+    final waiting = more + _data.staleAccounts;
+    Widget badge(int n, IconData icon) => Badge(isLabelVisible: n > 0, label: Text(n > 99 ? '99+' : '$n'), child: Icon(icon));
+    return NavigationBar(
+      selectedIndex: _index,
+      onDestinationSelected: _go,
+      destinations: [
+        const NavigationDestination(icon: Icon(Icons.calendar_view_week_outlined), label: 'This week'),
+        NavigationDestination(icon: badge(sort, Icons.inbox_outlined), label: 'Sort'),
+        NavigationDestination(
+          icon: Badge(
+            isLabelVisible: _data.checkingAlert,
+            backgroundColor: context.tones.careful,
+            textColor: context.scheme.surface,
+            label: const Text('!', semanticsLabel: 'Checking needs attention'),
+            child: const Icon(Icons.calendar_today_outlined),
+          ),
+          label: 'Coming up',
+        ),
+        NavigationDestination(icon: badge(waiting, Icons.more_horiz), label: 'More'),
+      ],
+    );
+  }
 }

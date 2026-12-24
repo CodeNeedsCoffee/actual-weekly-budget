@@ -7,6 +7,7 @@ import 'data/cache.dart';
 import 'data/vault.dart';
 import 'data/settings.dart';
 import 'screens/home_shell.dart';
+import 'theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -26,8 +27,8 @@ class WeeklyBudgetApp extends StatelessWidget {
           title: 'Weekly Grind',
           navigatorKey: _navigator,
           themeMode: mode,
-          theme: ThemeData(colorSchemeSeed: Colors.teal, useMaterial3: true),
-          darkTheme: ThemeData(colorSchemeSeed: Colors.teal, brightness: Brightness.dark, useMaterial3: true),
+          theme: appTheme(Brightness.light),
+          darkTheme: appTheme(Brightness.dark),
           // Around the navigator, not inside a route, so the lock covers every screen, dialog and sheet.
           builder: (_, child) => AppLock(child: child!),
           home: const _Home(),
@@ -106,7 +107,7 @@ class _AppLockState extends State<AppLock> with WidgetsBindingObserver {
           // A login saved by an older version over plain http: drop it, the token may have been exposed.
           await _vault.wipe();
           s = null;
-          notice = 'The saved address did not use https, so it was removed. Enter an https address, and change the token on the bridge.';
+          notice = 'The saved address did not use https, so it was removed. Enter an https address, and change the token on your server.';
         }
       }
       if (!mounted) return;
@@ -118,7 +119,7 @@ class _AppLockState extends State<AppLock> with WidgetsBindingObserver {
         _unlocks++;
       });
     } catch (_) {
-      if (mounted) setState(() => _message = 'Not unlocked. Use your fingerprint or device PIN.');
+      if (mounted) setState(() => _message = 'That didn’t work. Use your fingerprint or your phone’s PIN.');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -232,8 +233,8 @@ class _LockScreen extends StatelessWidget {
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               Icon(Icons.lock_outline, size: 64, color: Theme.of(context).colorScheme.primary),
               const SizedBox(height: 16),
-              Text('Weekly Grind is locked', style: Theme.of(context).textTheme.titleLarge),
-              if (message != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(message!, textAlign: TextAlign.center)),
+              Text('Weekly Grind is locked', style: context.text.headlineSmall),
+              if (message != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(message!, textAlign: TextAlign.center, style: context.text.bodyLarge)),
               const SizedBox(height: 24),
               FilledButton.icon(
                 onPressed: busy ? null : onUnlock,
@@ -261,58 +262,104 @@ class _ConnectScreenState extends State<ConnectScreen> {
   final _accessSecret = TextEditingController();
   String? _status;
 
+  bool _busy = false;
+
   Future<void> _connect() async {
+    setState(() => _busy = true);
+    try {
+      await _tryConnect();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _say(String? s) {
+    if (mounted) setState(() => _status = s);
+  }
+
+  Future<void> _tryConnect() async {
     final token = _token.text.trim();
     final id = _accessId.text.trim(), secret = _accessSecret.text.trim();
     if (id.isEmpty != secret.isEmpty) {
-      setState(() => _status = 'Enter both the Access client ID and secret, or neither.');
+      _say('Fill in both the client ID and the secret, or leave both empty.');
       return;
     }
     try {
       final url = BridgeClient.checkAddress(_url.text, allowInsecure: kDebugMode);
-      setState(() => _status = 'Connecting...');
-      final v = await BridgeClient(
+      _say(null);
+      await BridgeClient(
         baseUrl: url,
         token: token,
         allowInsecure: kDebugMode,
         accessId: id.isEmpty ? null : id,
         accessSecret: secret.isEmpty ? null : secret,
       ).health();
-      setState(() => _status = 'Connected (Actual client $v). Confirm to save the login securely.');
+      _say('Connected. Confirm it’s you to save the login.');
       await widget.onConnect(url, token, id.isEmpty ? null : id, secret.isEmpty ? null : secret);
     } on BridgeException catch (e) {
-      setState(() => _status = e.message);
+      _say('${e.message}.');
     } catch (_) {
-      setState(() => _status = 'Could not save the login. Try again and confirm with your fingerprint or PIN.');
+      _say('The login wasn’t saved. Try again, and confirm with your fingerprint or PIN.');
     }
   }
 
   @override
+  void dispose() {
+    for (final c in [_url, _token, _accessId, _accessSecret]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Widget _field(TextEditingController c, String label, {String? help, bool secret = false, TextInputType? keyboard, VoidCallback? onDone}) => Padding(
+        padding: const EdgeInsets.only(top: 14),
+        child: TextField(
+          controller: c,
+          obscureText: secret,
+          autocorrect: false,
+          enableSuggestions: false,
+          keyboardType: keyboard,
+          textInputAction: onDone == null ? TextInputAction.next : TextInputAction.done,
+          onSubmitted: onDone == null ? null : (_) => onDone(),
+          decoration: InputDecoration(labelText: label, helperText: help, helperMaxLines: 3, border: const OutlineInputBorder()),
+        ),
+      );
+
+  @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Weekly Grind')),
-        body: Padding(
-          padding: const EdgeInsets.all(16),
-          child: ListView(children: [
-            if (widget.notice != null) Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(widget.notice!)),
-            TextField(
-                controller: _url,
-                decoration: const InputDecoration(labelText: 'Bridge address (https://...)'),
-                keyboardType: TextInputType.url),
-            TextField(
-                controller: _token,
-                decoration: const InputDecoration(labelText: 'Token'),
-                obscureText: true),
+        body: SafeArea(
+          child: ListView(padding: const EdgeInsets.fromLTRB(20, 32, 20, 20), children: [
+            Semantics(header: true, child: Text('Connect to your budget', style: context.text.headlineMedium)),
+            const SizedBox(height: 8),
+            Text('You only do this once. Your login stays on this phone, behind your fingerprint or PIN.', style: context.text.bodyLarge),
+            if (widget.notice != null)
+              Container(
+                margin: const EdgeInsets.only(top: 16),
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(color: context.tones.carefulPanel, borderRadius: BorderRadius.circular(16)),
+                child: Text(widget.notice!, style: context.text.bodyLarge),
+              ),
+            const SizedBox(height: 8),
+            _field(_url, 'Server address', help: 'It starts with https://', keyboard: TextInputType.url),
+            _field(_token, 'Token', help: 'The BRIDGE_TOKEN from your server', secret: true, onDone: _busy ? null : _connect),
+            const SizedBox(height: 8),
             ExpansionTile(
               tilePadding: EdgeInsets.zero,
-              title: const Text('Cloudflare Access (optional)'),
+              shape: const Border(),
+              title: Text('I use Cloudflare Access', style: context.text.bodyLarge),
               children: [
-                TextField(controller: _accessId, decoration: const InputDecoration(labelText: 'Access client ID'), autocorrect: false),
-                TextField(controller: _accessSecret, decoration: const InputDecoration(labelText: 'Access client secret'), obscureText: true),
+                _field(_accessId, 'Client ID'),
+                _field(_accessSecret, 'Client secret', secret: true),
+                const SizedBox(height: 12),
               ],
             ),
             const SizedBox(height: 16),
-            FilledButton(onPressed: _connect, child: const Text('Connect')),
-            if (_status != null) Padding(padding: const EdgeInsets.all(12), child: Text(_status!)),
+            FilledButton(onPressed: _busy ? null : _connect, child: Text(_busy ? 'Connecting…' : 'Connect')),
+            if (_status != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 14),
+                child: Semantics(liveRegion: true, child: Text(_status!, style: context.text.bodyLarge)),
+              ),
           ]),
         ),
       );

@@ -40,18 +40,18 @@ The release app only accepts `https://` addresses: the connection carries the wh
 - **What an unauthenticated caller sees:** `/health` says only that it is up. Every other path, including ones that do not exist, answers `401`. Errors never include details. Every response carries `Cache-Control: no-store` and strict headers.
 - **The container:** non-root, read-only filesystem (only the data volume and `/tmp` are writable), all Linux capabilities dropped, no-new-privileges, memory and process limits, and published on loopback only.
 - **The phone:** the login and the offline copy are encrypted behind biometrics or the device PIN (see `docs/DEV.md`).
-- **If the token leaks:** change `BRIDGE_TOKEN` in `bridge.env`, `docker compose up -d`, and enter the new token in the app (Settings > Change bridge or token). Rotate the Access service token the same way in Cloudflare. Every change the bridge makes can be undone from the Month end tab.
+- **If the token leaks:** change `BRIDGE_TOKEN` in `bridge.env`, `docker compose up -d`, and enter the new token in the app (More > Settings > Connect to another server). Rotate the Access service token the same way in Cloudflare. Every change the bridge makes can be undone from More > Undo a past change.
 - **Still your call:** Cloudflare can see traffic that passes through its tunnel (it terminates TLS). The bridge only holds budget amounts and category names, never bank credentials.
 
 ## 3. Starting from what you already did by hand
-Extra income that was already spent by hand must be recorded once, or the Month end tab will offer to spend it again. For each month, send the amount in cents:
+Extra income that was already spent by hand must be recorded once, or the Monthly tidy-up will offer to spend it again. For each month, send the amount in cents:
 ```
 curl -X POST https://<your hostname>/balancing/record \
   -H "CF-Access-Client-Id: <id>" -H "CF-Access-Client-Secret: <secret>" \
   -H "Authorization: Bearer <token>" -H "Content-Type: application/json" \
   -d '{"month":"2026-06","amount":24500}'
 ```
-Check the result on the Month end tab: "Extra income to spend" should not include money you have already applied.
+Check the result in More > Monthly tidy-up: it should not offer money you have already applied.
 
 ## 4. Backup and restore
 - **Irreplaceable:** `bridge.env` (secrets: keep in the password manager), the `config/` folder, and the `balancing-log.json` file in the bridge's data volume (it records which extra income has been used and lets you undo changes). Everything else in the volume is the Actual client's local copy of the budget, which is re-downloaded on start.

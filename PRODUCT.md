@@ -1,0 +1,43 @@
+# Product
+
+<!-- impeccable:product-schema 1 -->
+
+## Platform
+
+android
+
+## Users
+Someone who keeps a household budget in Actual Budget and wants an answer on the phone, often standing in a shop. They know their own budget, but not budgeting jargon. (Inferred from `docs/REQUIREMENTS.md` and the owner's requests; not confirmed: whether a second person in the household will use the app.)
+
+## Product Purpose
+Look at something this week and know whether it is within budget to buy. Everything else supports that: sorting purchases, seeing whether Checking holds until payday, and catching up at the end of the month.
+
+## Positioning
+Actual plans by the month. Weekly Grind turns that into what is left this week, with carried-over money counted, and answers "Can I afford it?" in one line.
+
+## Operating Context
+- Actual Budget runs on the owner's own server. A small bridge service next to it does the calculations; the app talks only to the bridge.
+- Used in short moments: in a shop, on the sofa sorting purchases, once a month for the tidy-up.
+- The connection can be slow or missing, so saved numbers show first and always say how old they are.
+
+## Capabilities and Constraints
+- Weeks run Sunday to Saturday and end early when the month does.
+- Money is moved between budgets, never between real accounts. Text must not suggest otherwise.
+- Every change to the budget is previewed as a question first and can be undone.
+- Suggestions are never applied by themselves.
+- Amounts never appear in notifications or in files that are not encrypted.
+- Terms: Sort (not inbox), Coming up (not forecast), cushion (not buffer), Monthly tidy-up (not month end or rebalance), over (not overspent), purchase (not transaction). "Bridge" appears only where someone sets up the server.
+- iOS code is generated but has never been run. Undecided: whether iPhone matters.
+
+## Brand Commitments
+The name is Weekly Grind. Teal is the app's color.
+
+## Product Principles
+1. One question per screen.
+2. What needs you comes first; the numbers follow.
+3. Whole dollars, rounded so they never promise too much. Cents only when sorting a purchase or checking a change.
+4. Say what happened and offer the way back.
+5. Honest about age and uncertainty: saved copies, late pay and unsaved changes are named.
+
+## Accessibility & Inclusion
+Works at 200% text size on a small phone (tested), color never carries meaning alone, and buttons are at least 48 dp. No specific needs were given.

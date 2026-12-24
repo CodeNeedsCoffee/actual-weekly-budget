@@ -21,39 +21,45 @@ class CategoryWeek {
         overspent: j['overspent'] as int,
       );
 
+  bool get active => allowance != 0 || spentThisWeek != 0 || overspent != 0;
+
   final String id, name, group;
   final int allowance, spentThisWeek, remainingThisWeek, monthRemaining, overspent; // cents
 }
 
-class AffordResult {
-  AffordResult({required this.verdict, required this.reason, required this.remainingThisWeekAfter, required this.monthRemainingAfter});
+/// This week's budgets, and the day they run until.
+class WeekView {
+  WeekView({required this.date, required this.end, required this.budgets});
 
-  factory AffordResult.fromJson(Map<String, dynamic> j) => AffordResult(
-        verdict: j['verdict'] as String,
-        reason: j['reason'] as String,
-        remainingThisWeekAfter: j['remainingThisWeekAfter'] as int,
-        monthRemainingAfter: j['monthRemainingAfter'] as int,
-      );
+  factory WeekView.fromJson(Map<String, dynamic> j) {
+    final cats = j['categories'] as List;
+    final date = DateTime.parse(j['date'] as String);
+    // The week ends early when the month does, because the next month has its own budget.
+    final monthEnd = DateTime(date.year, date.month + 1, 0);
+    var end = DateTime(date.year, date.month, date.day + 6 - date.weekday % 7); // Saturday
+    if (end.isAfter(monthEnd)) end = monthEnd;
+    return WeekView(date: date, end: end, budgets: [for (final c in cats) CategoryWeek.fromJson(c as Map<String, dynamic>)]);
+  }
 
-  final String verdict, reason; // yes | tight | no
-  final int remainingThisWeekAfter, monthRemainingAfter;
+  final DateTime date, end;
+  final List<CategoryWeek> budgets;
+
+  bool get endsMonth => DateTime(end.year, end.month, end.day + 1).day == 1;
+
+  /// Budgets with something going on this week: the most over first, then the least left.
+  List<CategoryWeek> get active => budgets.where((b) => b.active).toList()..sort((a, b) => a.remainingThisWeek.compareTo(b.remainingThisWeek));
+  List<CategoryWeek> get quiet => budgets.where((b) => !b.active).toList();
 }
 
-String money(int cents) {
-  final neg = cents < 0;
-  final abs = cents.abs();
-  final whole = (abs ~/ 100).toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');
-  final frac = (abs % 100).toString().padLeft(2, '0');
-  return '${neg ? '-' : ''}\$$whole.$frac';
-}
+/// Can [cents] be spent from a budget? `no` past the month's money, `tight` past this week's share.
+/// Worked out on the phone from numbers already on screen, so the answer is instant.
+enum Verdict { yes, tight, no }
 
-/// Parses "12.50", "12", "$1,200.5" into cents; null if invalid.
-int? parseCents(String text) {
-  final t = text.replaceAll(RegExp(r'[\s$,]'), '');
-  final m = RegExp(r'^(\d+)(?:\.(\d{1,2}))?$').firstMatch(t);
-  if (m == null) return null;
-  return int.parse(m[1]!) * 100 + (m[2] == null ? 0 : int.parse(m[2]!.padRight(2, '0')));
-}
+Verdict afford(int cents, CategoryWeek b) => cents > b.monthRemaining
+    ? Verdict.no
+    : cents > b.remainingThisWeek
+        ? Verdict.tight
+        : Verdict.yes;
 
 class Suggestion {
   Suggestion({required this.categoryId, required this.categoryName, required this.reason});
@@ -73,6 +79,17 @@ class SplitSuggestion {
       );
   final String label;
   final List<Map<String, dynamic>> parts; // sent back to the bridge as-is
+}
+
+/// Purchases waiting to be sorted, and the categories used most, likeliest first.
+class Inbox {
+  Inbox({required this.items, required this.frequent});
+  factory Inbox.fromJson(Map<String, dynamic> j) => Inbox(
+        items: [for (final t in j['transactions'] as List) InboxTransaction.fromJson(t as Map<String, dynamic>)],
+        frequent: [for (final id in (j['frequent'] as List?) ?? const []) id as String],
+      );
+  final List<InboxTransaction> items;
+  final List<String> frequent;
 }
 
 class InboxTransaction {
@@ -126,14 +143,6 @@ class SyncResult {
   final List<AccountSync> accounts;
 }
 
-/// "never", "just now", "3 h ago", "2 d ago".
-String ago(double? hours) {
-  if (hours == null) return 'never';
-  if (hours < 1) return 'just now';
-  if (hours < 48) return '${hours.round()} h ago';
-  return '${(hours / 24).round()} d ago';
-}
-
 class ForecastItem {
   ForecastItem({required this.name, required this.amount, required this.kind});
   factory ForecastItem.fromJson(Map<String, dynamic> j) =>
@@ -156,12 +165,13 @@ class ForecastDay {
 }
 
 class Forecast {
-  Forecast({required this.status, required this.startBalance, required this.buffer, required this.lowDate, required this.lowAmount, required this.lowWithDate, required this.lowWithAmount, required this.moveFromSavings, required this.fixBefore, required this.stillShort, required this.path, required this.cardTotal, required this.warnings});
+  Forecast({required this.today, required this.status, required this.startBalance, required this.buffer, required this.lowDate, required this.lowAmount, required this.lowWithDate, required this.lowWithAmount, required this.moveFromSavings, required this.fixBefore, required this.stillShort, required this.path, required this.cardTotal, required this.warnings});
   factory Forecast.fromJson(Map<String, dynamic> j) {
     final low = j['lowWithoutIncome'] as Map<String, dynamic>;
     final lowWith = j['lowWithIncome'] as Map<String, dynamic>;
     final fix = j['fix'] as Map<String, dynamic>?;
     return Forecast(
+      today: DateTime.parse(j['today'] as String),
       status: j['status'] as String,
       startBalance: j['startBalance'] as int,
       buffer: j['buffer'] as int,
@@ -177,10 +187,19 @@ class Forecast {
       warnings: [for (final w in j['warnings'] as List) w as String],
     );
   }
+  final DateTime today;
   final String status, lowDate, lowWithDate; // ok | tight | bounce
   final int startBalance, buffer, lowAmount, lowWithAmount, stillShort, cardTotal;
   final int? moveFromSavings;
   final String? fixBefore;
+
+  /// The last day to move money and still be in time.
+  DateTime? get moveBy {
+    if (fixBefore == null) return null;
+    final d = DateTime.parse(fixBefore!);
+    return d.isAfter(today) ? DateTime(d.year, d.month, d.day - 1) : today;
+  }
+
   final List<ForecastDay> path;
   final List<String> warnings;
 }
@@ -197,6 +216,20 @@ class Payoff {
       );
   final String card;
   final int cardOwed, safeNow, safeTotal, afterIncome, incomeLateDays;
+}
+
+/// What the monthly tidy-up can do right now.
+class TidyPlan {
+  TidyPlan({required this.extra, required this.spare, required this.sweep, required this.recovery});
+  final BalanceProposal extra;
+  final RebalanceProposal spare;
+  final SweepProposal? sweep; // null when no Savings budget is set up
+  final Recovery recovery;
+
+  bool get hasExtra => extra.total > 0;
+  bool get hasSpare => spare.total > 0;
+  bool get hasSweep => (sweep?.total ?? 0) > 0;
+  int get questions => [hasExtra, hasSpare, hasSweep].where((q) => q).length;
 }
 
 class BalanceMove {

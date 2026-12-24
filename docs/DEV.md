@@ -45,12 +45,16 @@ Moves free budget into the Savings category. "Free" is spare balance left after 
 - Budgets are plans, not cash. The cash check warns when moving that much real money to the Savings account could leave Checking under the buffer.
 
 ## Recovery tracker
-`GET /recovery?from=` (defaults to `balancingFrom`) returns, per month from `from` to the current month, the running overspend, the extra income received and the amount applied, plus totals: `poolRemaining` (extra income not yet used), `overspentNow`, and `leftToRecover` (what is still overspent after the unused extra income is counted). The current month's extra income is not counted until the month ends. The Month end tab shows it as the top card.
+`GET /recovery?from=` (defaults to `balancingFrom`) returns, per month from `from` to the current month, the running overspend, the extra income received and the amount applied, plus totals: `poolRemaining` (extra income not yet used), `overspentNow`, and `leftToRecover` (what is still overspent after the unused extra income is counted). The current month's extra income is not counted until the month ends. The app shows the totals at the end of the Monthly tidy-up.
 
 ## App behaviour
-- The app opens straight into the tabs when a bridge address and token are saved (Settings > Change bridge or token clears them).
-- Reads are saved on the phone. When the bridge cannot be reached (after two more tries) the last saved answer is shown with an "Offline" banner, which can be tapped to try again and is retried when the app comes back to the front; writes (apply, sync, categorize) always need the bridge. The saved copy is cleared when the connection is changed.
-- Settings (Accounts tab, gear icon): theme (system, light, dark).
+- Four tabs: This week, Sort, Coming up, More (Monthly tidy-up, Bank accounts, Undo a past change, Settings). `AppData` holds everything loaded, so a change on one screen reaches the others.
+- The app opens straight into the tabs when an address and token are saved (Settings > Connect to another server clears them).
+- Reads are saved on the phone. This week and Coming up show the saved copy at once while the fresh one loads. When the bridge cannot be reached (after two more tries) a note says how old the numbers are; it retries from there, and when the app comes back to the front. Writes always need the bridge. The saved copy is cleared when the connection is changed.
+- "Can I afford it?" is answered on the phone from the weekly numbers with the same rules as `POST /afford`.
+- Sort (`Sorter`) saves in the background, one write at a time and in order. A purchase that could not be saved comes back to the list; undo removes the category or split on the server.
+- Coming up: "Remind me" sets one local notification (9 AM on the last day to move the money, or 5 PM) without amounts. "I moved it" hides the to-do for a week, unless more is needed. Both are kept in the encrypted copy.
+- `app/test/fake_bridge.dart` is a bridge with made-up numbers for widget tests.
 
 ## App lock and encryption
 - The app is locked until the device owner unlocks it with biometrics or, when biometrics are not available or fail, the device PIN/passcode. It locks again after 30 seconds in the background, and while it is in the background the screen shows a cover instead of the budget (so the app switcher shows nothing).
