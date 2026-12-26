@@ -1,25 +1,28 @@
+import { readPeople } from './people.js';
+
 // Reads settings from the environment; secrets are never stored in the repo.
 export function loadConfig(env = process.env) {
   const need = (k) => {
     if (!env[k]) throw new Error(`missing env var ${k}`);
     return env[k];
   };
-  const bridgeToken = need('BRIDGE_TOKEN');
-  // The bridge can move budget money, so a guessable token is not acceptable. ALLOW_WEAK_TOKEN is for local tests only.
-  if (bridgeToken.length < 32 && env.ALLOW_WEAK_TOKEN !== '1') {
-    throw new Error('BRIDGE_TOKEN must be at least 32 characters (try: openssl rand -hex 24)');
-  }
+  const people = readPeople(env, { weakOk: env.ALLOW_WEAK_TOKEN === '1' });
   const timeZone = env.TZ || Intl.DateTimeFormat().resolvedOptions().timeZone;
   try {
     new Intl.DateTimeFormat('en-US', { timeZone });
   } catch {
     throw new Error(`TZ "${timeZone}" is not a known time zone (example: America/New_York)`);
   }
+  const bankSyncHours = Number(env.BANK_SYNC_HOURS || 6);
+  if (!Number.isFinite(bankSyncHours) || (bankSyncHours !== 0 && bankSyncHours < 2)) {
+    throw new Error('BANK_SYNC_HOURS must be 2 or more, or 0 to turn it off (SimpleFIN allows about 24 requests a day)');
+  }
   return {
     timeZone,
+    bankSyncHours,
     port: Number(env.PORT ?? 8787),
     host: env.HOST ?? '0.0.0.0',
-    bridgeToken,
+    people,
     actualUrl: need('ACTUAL_URL'),
     actualPassword: need('ACTUAL_PASSWORD'),
     budgetId: need('ACTUAL_BUDGET_ID'),

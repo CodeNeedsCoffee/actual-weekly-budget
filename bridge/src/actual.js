@@ -2,6 +2,7 @@ import * as api from '@actual-app/api';
 import apiCjs from '@actual-app/api';
 import { splitActions } from './splits.js';
 import { createFreshness } from './freshness.js';
+import { openBudget } from './open_budget.js';
 import { accountSyncStatus } from './sync_status.js';
 import { readFileSync } from 'node:fs';
 import { weekBounds, monthBounds, localDate } from './weekly.js';
@@ -96,8 +97,22 @@ export async function splitExisting(client, internal, id, parts) {
   const t = data[0];
   if (!t) return { error: 'not found' };
   if (t.is_parent || t.is_child) return { error: 'already split' };
+  if (t.category) return { error: 'already sorted', categoryId: t.category };
   const res = await internal.send('rule-apply-actions', { transactions: [t], actions: splitActions(parts) });
   if (!res || res.errors?.length) return { error: 'split failed' };
+  return { ok: true };
+}
+
+// Files a transaction under a category, but never over someone else's choice: two people can have the same
+// purchase in front of them. Saving the same category again (a retry) is fine.
+export async function categorizeExisting(client, id, categoryId) {
+  const { data } = await client.runQuery(client.q('transactions').filter({ id }).select(['*']).options({ splits: 'all' }));
+  const t = data.find((x) => x.id === id);
+  if (!t) return { error: 'not found' };
+  if (t.is_parent) return { error: 'already split' };
+  if (t.category === categoryId) return { ok: true };
+  if (t.category) return { error: 'already sorted', categoryId: t.category };
+  await client.updateTransaction(id, { category: categoryId });
   return { ok: true };
 }
 
@@ -214,7 +229,9 @@ export async function createActual(cfg) {
     serverURL: cfg.actualUrl,
     password: cfg.actualPassword,
   });
-  await api.downloadBudget(cfg.budgetId);
+  await openBudget(api, cfg.budgetId, {
+    onRetry: (e) => console.error(`could not open the budget yet, trying again: ${e?.message ?? e}`),
+  });
   const pkg = JSON.parse(
     readFileSync(new URL('../node_modules/@actual-app/api/package.json', import.meta.url)),
   );
@@ -229,9 +246,7 @@ export async function createActual(cfg) {
     listCategories: () => readCategoryList(api),
     uncategorized: () => readUncategorized(api),
     history: (since) => readHistory(api, since),
-    setCategory: async (id, categoryId) => {
-      await api.updateTransaction(id, { category: categoryId });
-    },
+    setCategory: (id, categoryId) => categorizeExisting(api, id, categoryId),
     uncategorize: (id, expected) => uncategorizeExisting(api, apiCjs.internal, id, expected),
     splitTransaction: (id, parts) => splitExisting(api, apiCjs.internal, id, parts),
     syncStatus: () => readSyncStatus(api, Date.now()),

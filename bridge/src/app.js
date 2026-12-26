@@ -1,5 +1,4 @@
 import Fastify from 'fastify';
-import { timingSafeEqual } from 'node:crypto';
 import { weeklyPosition } from './weekly.js';
 import { affordCheck } from './afford.js';
 import { suggestCategory } from './suggest.js';
@@ -12,17 +11,14 @@ import { planRebalance } from './rebalance.js';
 import { planSweep } from './sweep.js';
 import { recoverySummary } from './recovery.js';
 import { createGuard, securityHeaders } from './security.js';
-
-function tokenMatches(given, expected) {
-  const a = Buffer.from(given ?? '');
-  const b = Buffer.from(expected);
-  return a.length === b.length && timingSafeEqual(a, b);
-}
+import { whoHas } from './people.js';
+import { createTurns } from './turns.js';
+import { createBankSync } from './bank_sync.js';
 
 // `actual` is an adapter around @actual-app/api so routes can be tested with a fake.
 // clientIpHeader: a header the proxy in front sets to the real client address (Cloudflare: cf-connecting-ip).
 // Only set it when the bridge is reachable through that proxy alone, otherwise callers could forge it.
-export function buildApp({ token, actual, splitRules = [], forecastConfig = {}, balancingLog = null, logger = false, clientIpHeader = '', guard = createGuard() }) {
+export function buildApp({ token, people = [{ id: 'person_1', name: '', token }], actual, splitRules = [], forecastConfig = {}, balancingLog = null, moveNote = null, bankSync = createBankSync({ actual }), logger = false, clientIpHeader = '', guard = createGuard() }) {
   const fcfg = { checking: 'checking', savings: 'saving', payoffCard: '', buffer: 100000, variablePerDay: 0, items: [], ...forecastConfig };
   const app = Fastify({
     logger: logger && { redact: ['req.headers.authorization'] },
@@ -46,21 +42,27 @@ export function buildApp({ token, actual, splitRules = [], forecastConfig = {}, 
   // Every route, including unknown ones, needs the token, so callers cannot discover what exists.
   // /health without any credentials only says the service is up (for container health checks).
   app.addHook('onRequest', async (req, reply) => {
-    const ip = clientIp(req);
-    const limited = guard.check(ip);
-    if (limited) return reply.code(429).header('retry-after', limited.retryAfter).send({ error: 'too many requests' });
     const header = req.headers.authorization ?? '';
-    if (!header && req.url.split('?')[0] === '/health') return;
-    const given = header.startsWith('Bearer ') ? header.slice(7) : '';
-    if (!tokenMatches(given, token)) {
-      guard.failure(ip);
-      return reply.code(401).send({ error: 'unauthorized' });
+    const person = whoHas(people, header.startsWith('Bearer ') ? header.slice(7) : '');
+    // A known person is counted by name, not by address: a household shares one address, so a wrong token on one
+    // phone must not lock out the other. Tokens are 32+ characters, so skipping the lock helps nobody guess one.
+    const caller = person ? `person:${person.id}` : `address:${clientIp(req)}`;
+    const limited = guard.check(caller);
+    if (limited) return reply.code(429).header('retry-after', limited.retryAfter).send({ error: 'too many requests' });
+    if (person) {
+      req.person = person;
+      return;
     }
-    guard.success(ip);
-    req.authed = true;
+    if (!header && req.url.split('?')[0] === '/health') return;
+    guard.failure(caller);
+    return reply.code(401).send({ error: 'unauthorized' });
   });
 
-  app.get('/health', async (req) => (req.authed ? { ok: true, apiClientVersion: actual.clientVersion() } : { ok: true }));
+  // Every route that changes the budget takes its turn.
+  const inTurn = createTurns();
+  const write = (path, handler) => app.post(path, (req, reply) => inTurn(() => handler(req, reply)));
+
+  app.get('/health', async (req) => (req.person ? { ok: true, apiClientVersion: actual.clientVersion(), name: req.person.name } : { ok: true }));
 
   app.get('/summary', async () => actual.summary());
 
@@ -95,19 +97,13 @@ export function buildApp({ token, actual, splitRules = [], forecastConfig = {}, 
     return { category: cat.name, ...affordCheck({ amount, position }) };
   });
 
-  app.get('/sync/status', async () => ({ accounts: await actual.syncStatus() }));
+  app.get('/sync/status', async () => ({ accounts: await actual.syncStatus(), ...bankSync.status() }));
 
   // Runs the bank sync (all accounts, or one) and returns fresh status. One run at a time.
-  let syncing = false;
   app.post('/sync', async (req, reply) => {
-    if (syncing) return reply.code(409).send({ error: 'sync already running' });
-    syncing = true;
-    try {
-      const result = await actual.runSync(req.body?.accountId);
-      return { ...result, accounts: await actual.syncStatus() };
-    } finally {
-      syncing = false;
-    }
+    const result = await bankSync.run(req.body?.accountId);
+    if (!result) return reply.code(409).send({ error: 'sync already running' });
+    return { ...result, accounts: await actual.syncStatus() };
   });
 
   async function runForecast(days, { amountMode = 'worst', incomeDelayDays = 0 } = {}) {
@@ -136,7 +132,19 @@ export function buildApp({ token, actual, splitRules = [], forecastConfig = {}, 
     if (!Number.isInteger(days)) return reply.code(400).send({ error: 'days must be a whole number' });
     const r = await runForecast(days);
     if (r.error) return reply.code(422).send({ error: r.error });
-    return r.fc;
+    return { ...r.fc, moved: moveNote?.get() ?? null };
+  });
+
+  // Someone moved the money the forecast asked for ({ amount } in cents), or did not after all ({ amount: null }).
+  write('/forecast/moved', async (req, reply) => {
+    if (!moveNote) return reply.code(501).send({ error: 'not enabled' });
+    const amount = req.body?.amount;
+    if (amount !== null && (!Number.isSafeInteger(amount) || amount <= 0)) {
+      return reply.code(400).send({ error: 'amount must be whole cents, or null' });
+    }
+    const moved = amount === null ? null : { amount, at: new Date().toISOString(), by: req.person.name };
+    moveNote.set(moved);
+    return { ok: true, moved };
   });
 
   // How much of the card balance can be paid from Checking now (looks 21 days ahead).
@@ -241,7 +249,7 @@ export function buildApp({ token, actual, splitRules = [], forecastConfig = {}, 
     return buildRebalance(r.from, r.to, req.query.includeSavings === '1');
   });
 
-  app.post('/rebalance/apply', async (req, reply) => {
+  write('/rebalance/apply', async (req, reply) => {
     if (!balancingLog) return reply.code(501).send({ error: 'balancing is not enabled' });
     const r = rebalanceRange(req.body ?? {});
     if (!r) return reply.code(400).send({ error: 'from/to must be YYYY-MM' });
@@ -249,7 +257,7 @@ export function buildApp({ token, actual, splitRules = [], forecastConfig = {}, 
     const plan = await buildRebalance(r.from, r.to, req.body?.includeSavings === true);
     if (req.body?.id !== plan.id) return reply.code(409).send({ error: 'plan changed since the preview', id: plan.id });
     if (plan.cells.length === 0) return { ok: true, applied: 0 };
-    const entry = { id: `rebalance-${Date.now()}`, at: new Date().toISOString(), kind: 'rebalance', used: {}, moved: plan.total, cells: plan.cells };
+    const entry = { id: `rebalance-${Date.now()}`, at: new Date().toISOString(), by: req.person.name, kind: 'rebalance', used: {}, moved: plan.total, cells: plan.cells };
     const failed = await applyEntry(entry);
     if (failed) return reply.code(500).send(failed);
     return { ok: true, applied: plan.cells.length, total: plan.total, logId: entry.id };
@@ -294,7 +302,7 @@ export function buildApp({ token, actual, splitRules = [], forecastConfig = {}, 
     return plan.error ? reply.code(422).send(plan) : plan;
   });
 
-  app.post('/sweep/apply', async (req, reply) => {
+  write('/sweep/apply', async (req, reply) => {
     if (!balancingLog) return reply.code(501).send({ error: 'balancing is not enabled' });
     const p = sweepParams(req.body ?? {});
     if (!p) return reply.code(400).send({ error: 'month must be YYYY-MM and amount whole cents' });
@@ -303,7 +311,7 @@ export function buildApp({ token, actual, splitRules = [], forecastConfig = {}, 
     if (plan.error) return reply.code(422).send(plan);
     if (req.body?.id !== plan.id) return reply.code(409).send({ error: 'plan changed since the preview', id: plan.id });
     if (plan.cells.length === 0) return { ok: true, applied: 0 };
-    const entry = { id: `sweep-${Date.now()}`, at: new Date().toISOString(), kind: 'sweep', used: {}, moved: plan.total, cells: plan.cells };
+    const entry = { id: `sweep-${Date.now()}`, at: new Date().toISOString(), by: req.person.name, kind: 'sweep', used: {}, moved: plan.total, cells: plan.cells };
     const failed = await applyEntry(entry);
     if (failed) return reply.code(500).send(failed);
     return { ok: true, applied: plan.cells.length, total: plan.total, logId: entry.id };
@@ -316,7 +324,7 @@ export function buildApp({ token, actual, splitRules = [], forecastConfig = {}, 
     return buildPlan(r.from, r.to);
   });
 
-  app.post('/balancing/apply', async (req, reply) => {
+  write('/balancing/apply', async (req, reply) => {
     if (!balancingLog) return reply.code(501).send({ error: 'balancing is not enabled' });
     const r = range(req.body ?? {});
     if (!r) return reply.code(400).send({ error: 'from/to must be YYYY-MM' });
@@ -326,31 +334,31 @@ export function buildApp({ token, actual, splitRules = [], forecastConfig = {}, 
     if (plan.cells.length === 0) return reply.code(200).send({ ok: true, applied: 0 });
     const used = {};
     for (const c of plan.cells) used[c.month] = (used[c.month] ?? 0) + (c.to - c.from);
-    const entry = { id: `apply-${Date.now()}`, at: new Date().toISOString(), kind: 'apply', used, cells: plan.cells };
+    const entry = { id: `apply-${Date.now()}`, at: new Date().toISOString(), by: req.person.name, kind: 'apply', used, cells: plan.cells };
     const failed = await applyEntry(entry);
     if (failed) return reply.code(500).send(failed);
     return { ok: true, applied: plan.cells.length, total: plan.totalAllocated, logId: entry.id };
   });
 
   // Mark extra income as already spent (for changes made outside the app).
-  app.post('/balancing/record', async (req, reply) => {
+  write('/balancing/record', async (req, reply) => {
     if (!balancingLog) return reply.code(501).send({ error: 'balancing is not enabled' });
     const { month, amount } = req.body ?? {};
     if (!monthOk(month) || !Number.isInteger(amount) || amount <= 0) {
       return reply.code(400).send({ error: 'month (YYYY-MM) and amount (cents) required' });
     }
-    const entry = { id: `manual-${Date.now()}`, at: new Date().toISOString(), kind: 'manual', used: { [month]: amount }, cells: [] };
+    const entry = { id: `manual-${Date.now()}`, at: new Date().toISOString(), by: req.person.name, kind: 'manual', used: { [month]: amount }, cells: [] };
     balancingLog.add(entry);
     return { ok: true, logId: entry.id };
   });
 
   app.get('/balancing/log', async (req, reply) => {
     if (!balancingLog) return reply.code(501).send({ error: 'balancing is not enabled' });
-    return { entries: balancingLog.entries().map((e) => ({ id: e.id, at: e.at, kind: e.kind, used: e.used, moved: e.moved ?? 0, cells: e.cells.length })) };
+    return { entries: balancingLog.entries().map((e) => ({ id: e.id, at: e.at, by: e.by ?? '', kind: e.kind, used: e.used, moved: e.moved ?? 0, cells: e.cells.length })) };
   });
 
   // Restores the previous budget amounts. A cell someone has changed since is left alone and reported.
-  app.post('/balancing/revert', async (req, reply) => {
+  write('/balancing/revert', async (req, reply) => {
     if (!balancingLog) return reply.code(501).send({ error: 'balancing is not enabled' });
     const entry = balancingLog.get(req.body?.id);
     if (!entry) return reply.code(404).send({ error: 'no such log entry' });
@@ -409,18 +417,23 @@ export function buildApp({ token, actual, splitRules = [], forecastConfig = {}, 
     };
   });
 
-  app.post('/transactions/:id/category', async (req, reply) => {
+  // Someone else got to this purchase first: say where it is now, so the app can too.
+  const refuse = (reply, { error, categoryId }, cats) =>
+    reply.code(error === 'not found' ? 404 : 409).send({ error, now: cats.find((c) => c.id === categoryId)?.name });
+
+  write('/transactions/:id/category', async (req, reply) => {
     const { categoryId } = req.body ?? {};
     const cats = await (actual.knownCategories ?? actual.listCategories)();
     if (!categoryId || !cats.some((c) => c.id === categoryId)) {
       return reply.code(400).send({ error: 'unknown categoryId' });
     }
-    await actual.setCategory(req.params.id, categoryId);
+    const res = await actual.setCategory(req.params.id, categoryId);
+    if (res.error) return refuse(reply, res, cats);
     return { ok: true };
   });
 
   // Undo of the two routes around this one. Body: what was saved, { categoryId } or { split: true }.
-  app.post('/transactions/:id/uncategorize', async (req, reply) => {
+  write('/transactions/:id/uncategorize', async (req, reply) => {
     const { categoryId, split } = req.body ?? {};
     if (split === true ? categoryId !== undefined : typeof categoryId !== 'string' || !categoryId) {
       return reply.code(400).send({ error: 'categoryId or split: true required' });
@@ -433,7 +446,7 @@ export function buildApp({ token, actual, splitRules = [], forecastConfig = {}, 
   });
 
   // Body: { parts: [{ categoryId, percent? }] }; one part may omit percent (takes the remainder).
-  app.post('/transactions/:id/split', async (req, reply) => {
+  write('/transactions/:id/split', async (req, reply) => {
     const parts = req.body?.parts;
     try {
       splitActions(parts);
@@ -445,8 +458,7 @@ export function buildApp({ token, actual, splitRules = [], forecastConfig = {}, 
       return reply.code(400).send({ error: 'unknown categoryId' });
     }
     const res = await actual.splitTransaction(req.params.id, parts);
-    if (res.error === 'not found') return reply.code(404).send(res);
-    if (res.error) return reply.code(409).send(res);
+    if (res.error) return refuse(reply, res, cats);
     return { ok: true };
   });
 

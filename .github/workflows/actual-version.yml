@@ -1,0 +1,84 @@
+# Keeps the bridge's Actual client on the same version as Actual itself. When Actual publishes a release, this tests
+# the bridge with it, commits the new version and publishes the image. If a check fails nothing changes, and GitHub
+# emails about the failed run.
+name: actual-version
+on:
+  schedule:
+    - cron: "17 3,9,15,21 * * *" # often enough to be ready before the home server's nightly update
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: actual-version
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.compare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - id: compare
+        working-directory: bridge
+        run: |
+          have=$(node -p "require('./package.json').dependencies['@actual-app/api']")
+          latest=$(npm view @actual-app/api dist-tags.latest)
+          server=$(npm view @actual-app/sync-server dist-tags.latest)
+          echo "bridge: $have, Actual client: $latest, Actual server: $server"
+          [[ "$latest" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "unexpected version"; exit 1; }
+          if [ "$latest" != "$server" ]; then echo "The release is not complete yet"; exit 0; fi
+          newest=$(printf '%s\n%s\n' "$have" "$latest" | sort -V | tail -1)
+          if [ "$have" != "$latest" ] && [ "$newest" = "$latest" ]; then echo "version=$latest" >> "$GITHUB_OUTPUT"; fi
+
+  # New code from npm runs here, with read access only.
+  test:
+    needs: check
+    if: needs.check.outputs.version
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --save-exact "@actual-app/api@$VERSION"
+        working-directory: bridge
+      - run: npm test
+        working-directory: bridge
+      - name: Try it against a real Actual server
+        run: |
+          mkdir -p "$RUNNER_TEMP/actual"
+          npm install --prefix "$RUNNER_TEMP/actual" "@actual-app/sync-server@$VERSION"
+          node bridge/tools/live-check.mjs "$RUNNER_TEMP/actual"
+
+  # Only writes the version numbers down (no package code runs), then asks for a new image.
+  publish:
+    needs: [check, test]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --package-lock-only --ignore-scripts --save-exact "@actual-app/api@$VERSION"
+        working-directory: bridge
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Bridge: match the Actual client to version $VERSION" bridge/package.json bridge/package-lock.json
+          git push
+          gh workflow run bridge-image.yml

@@ -41,7 +41,7 @@ const fake = {
     { month: '2026-08', surplus: 5000, cats: [{ id: 'c1', name: 'Groceries', budgeted: 10000, balance: -3000, carryover: true }, { id: 'c2', name: 'Shopping', budgeted: 5000, balance: -9000, carryover: true }] },
   ],
   setBudget: async (month, id, cents) => { (fake.budgetWrites ??= []).push([month, id, cents]); },
-  setCategory: async (id, categoryId) => { fake.last = [id, categoryId]; },
+  setCategory: async (id, categoryId) => (id === 'taken' ? { error: 'already sorted', categoryId: 'c1' } : (fake.last = [id, categoryId], { ok: true })),
   categories: async () => [{ id: 'c1', name: 'Groceries', group: 'Food', balance: 8000, spentThisWeek: 1000 }],
 };
 const app = () => buildApp({ token: 'tok1', actual: fake });
@@ -51,7 +51,7 @@ test('health says only "up" without credentials, and reports the client version 
   assert.equal(open.statusCode, 200);
   assert.deepEqual(open.json(), { ok: true });
   const authed = await app().inject({ method: 'GET', url: '/health', headers: auth });
-  assert.deepEqual(authed.json(), { ok: true, apiClientVersion: '0.0.0' });
+  assert.deepEqual(authed.json(), { ok: true, apiClientVersion: '0.0.0', name: '' });
   const wrong = await app().inject({ method: 'GET', url: '/health', headers: { authorization: 'Bearer nope' } });
   assert.equal(wrong.statusCode, 401); // a wrong token is never answered as if it were fine
 });
@@ -324,10 +324,10 @@ test('security: unauthenticated callers learn nothing, wrong tokens get locked o
 
   const bad = { authorization: 'Bearer nope', 'cf-connecting-ip': '203.0.113.9' };
   for (let i = 0; i < 3; i++) assert.equal((await get('/weekly', bad)).statusCode, 401);
-  const locked = await get('/weekly', { ...auth, 'cf-connecting-ip': '203.0.113.9' }); // even the right token waits
+  const locked = await get('/weekly', bad);
   assert.equal(locked.statusCode, 429);
   assert.ok(Number(locked.headers['retry-after']) > 0);
-  assert.equal((await get('/weekly', { ...auth, 'cf-connecting-ip': '198.51.100.7' })).statusCode, 200); // other callers fine
+  assert.equal((await get('/weekly', { ...auth, 'cf-connecting-ip': '203.0.113.9' })).statusCode, 200); // the right token still works from there: a household shares one address
 });
 
 test('security: internal errors never leak details', async () => {

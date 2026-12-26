@@ -42,6 +42,6 @@ test('limits request rate per minute and recovers in the next minute', () => {
 test('config refuses a short token unless explicitly allowed for tests', () => {
   const env = { BRIDGE_TOKEN: 'short', ACTUAL_URL: 'u', ACTUAL_PASSWORD: 'p', ACTUAL_BUDGET_ID: 'b' };
   assert.throws(() => loadConfig(env), /at least 32/);
-  assert.equal(loadConfig({ ...env, ALLOW_WEAK_TOKEN: '1' }).bridgeToken, 'short');
+  assert.equal(loadConfig({ ...env, ALLOW_WEAK_TOKEN: '1' }).people[0].token, 'short');
   assert.equal(loadConfig({ ...env, BRIDGE_TOKEN: 'x'.repeat(32), CLIENT_IP_HEADER: 'CF-Connecting-IP' }).clientIpHeader, 'cf-connecting-ip');
 });

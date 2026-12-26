@@ -23,7 +23,12 @@ The bridge runs as a container on the home server and a Cloudflare tunnel (`clou
 The image comes from `ghcr.io/codeneedscoffee/actual-weekly-budget-bridge`, built by GitHub Actions on every change to `bridge/`. If the first pull is refused, make the package public in GitHub's package settings (the image holds no secrets), or `docker login ghcr.io`. To build on the server instead, run `docker compose build`.
 
 ### Version match
-The Actual client inside the bridge must be the same version as the Actual server (`@actual-app/api` in `bridge/package.json`, now `26.12.0`). When you upgrade the Actual server, change that version, let the workflow publish a new image, and update the bridge.
+The Actual client inside the bridge must be the same version as the Actual server (`@actual-app/api` in `bridge/package.json`). The `actual-version` workflow looks for a new Actual release four times a day, tests the bridge with it (`bridge/tools/live-check.mjs` runs against a real throwaway server), commits the version and publishes the image. If a check fails nothing changes and GitHub emails about the failed run.
+
+### A second person
+Give each person their own token, so one can be replaced without the other and changes carry a name. In `bridge.env` set `BRIDGE_NAME`, `BRIDGE_TOKEN_2` (`openssl rand -hex 24`) and `BRIDGE_NAME_2` (up to `_5`), then `docker compose up -d`. On their phone, connect with the same address, their token, and their own Cloudflare Access service token if you use Access.
+
+Both can use the app at once: changes are made one at a time, a purchase someone already sorted is never overwritten, a tidy-up plan is applied once, and "I moved it" shows on both phones.
 
 ### Automatic updates
 An image updater such as Tugtainer or Watchtower can keep `weekly-grind-bridge` (and the tunnel) up to date.
@@ -36,7 +41,7 @@ An image updater such as Tugtainer or Watchtower can keep `weekly-grind-bridge` 
 The release app only accepts `https://` addresses: the connection carries the whole budget, so the app refuses plain http, does not follow redirects, and Android itself blocks cleartext traffic in release builds. (Debug builds allow http so the emulator can use a local test bridge.)
 
 ## 2c. Security notes
-- **Layers:** Cloudflare (TLS, optional WAF) > Cloudflare Access service token > the bridge token (constant-time compared, 32+ characters) > a per-client lockout after 10 wrong tokens (15 minutes) and a request-rate cap.
+- **Layers:** Cloudflare (TLS, optional WAF) > Cloudflare Access service token > the bridge token (constant-time compared, 32+ characters) > a lockout for an address that sends 10 wrong tokens (15 minutes; a correct token still works from there, because a household shares one address) and a request-rate cap per person.
 - **What an unauthenticated caller sees:** `/health` says only that it is up. Every other path, including ones that do not exist, answers `401`. Errors never include details. Every response carries `Cache-Control: no-store` and strict headers.
 - **The container:** non-root, read-only filesystem (only the data volume and `/tmp` are writable), all Linux capabilities dropped, no-new-privileges, memory and process limits, and published on loopback only.
 - **The phone:** the login and the offline copy are encrypted behind biometrics or the device PIN (see `docs/DEV.md`).
