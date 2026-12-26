@@ -23,7 +23,7 @@ The bridge runs as a container on the home server and a Cloudflare tunnel (`clou
 The image comes from `ghcr.io/codeneedscoffee/actual-weekly-budget-bridge`, built by GitHub Actions on every change to `bridge/`. If the first pull is refused, make the package public in GitHub's package settings (the image holds no secrets), or `docker login ghcr.io`. To build on the server instead, run `docker compose build`.
 
 ### Version match
-The Actual client inside the bridge must be the same version as the Actual server (`@actual-app/api` in `bridge/package.json`, now `26.11.0`). When you upgrade the Actual server, change that version, let the workflow publish a new image, and update the bridge.
+The Actual client inside the bridge must be the same version as the Actual server (`@actual-app/api` in `bridge/package.json`, now `26.12.0`). When you upgrade the Actual server, change that version, let the workflow publish a new image, and update the bridge.
 
 ### Automatic updates
 An image updater such as Tugtainer or Watchtower can keep `weekly-grind-bridge` (and the tunnel) up to date.
