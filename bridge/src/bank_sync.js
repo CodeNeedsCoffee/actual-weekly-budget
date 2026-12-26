@@ -1,6 +1,7 @@
 // Asks the banks for new purchases, one run at a time, and does so on its own every few hours: Actual only
-// asks while someone has it open. SimpleFIN allows about 24 requests a day, so a failed run waits its turn too.
-export function createBankSync({ actual, everyHours = 6, now = Date.now, log = console }) {
+// asks while someone has it open. SimpleFIN allows about 24 requests a day and one run can take one per account
+// and one more, so a failed run waits its turn too.
+export function createBankSync({ actual, everyHours = 12, now = Date.now, log = console }) {
   let running = false;
   let lastTry = -Infinity;
   let problem = null;

@@ -20,11 +20,11 @@ services:
     ports:
       - "127.0.0.1:8787:8787" # loopback only
     volumes:
-      - bridge-data:/data # balancing log and the Actual client's local copy
+      - bridge-data:/data # the log of tidy-up changes and the shared "I moved it" note
       - ./config:/config:ro # your split rules and forecast estimates
     read_only: true
     tmpfs:
-      - /tmp
+      - /tmp # the Actual client's working copy: in memory, because hard drives make it freeze
     cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true

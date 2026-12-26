@@ -40,9 +40,9 @@ test('never two runs at once, whoever asks', async () => {
   assert.equal(s.runs, 1);
 });
 
-test('config: every 6 hours unless set, and never often enough to hit the limit', () => {
+test('config: every 12 hours unless set, and never often enough to hit the limit', () => {
   const env = { BRIDGE_TOKEN: 'x'.repeat(32), ACTUAL_URL: 'u', ACTUAL_PASSWORD: 'p', ACTUAL_BUDGET_ID: 'b' };
-  assert.equal(loadConfig(env).bankSyncHours, 6);
+  assert.equal(loadConfig(env).bankSyncHours, 12);
   assert.equal(loadConfig({ ...env, BANK_SYNC_HOURS: '0' }).bankSyncHours, 0);
-  assert.throws(() => loadConfig({ ...env, BANK_SYNC_HOURS: '1' }), /2 or more/);
+  assert.throws(() => loadConfig({ ...env, BANK_SYNC_HOURS: '2' }), /6 or more/);
 });

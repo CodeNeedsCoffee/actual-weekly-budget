@@ -4,7 +4,7 @@ import { splitActions } from './splits.js';
 import { createFreshness } from './freshness.js';
 import { openBudget } from './open_budget.js';
 import { accountSyncStatus } from './sync_status.js';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { weekBounds, monthBounds, localDate } from './weekly.js';
 
 // Per-category balance (carryover included) and spend so far this week within the month.
@@ -224,8 +224,10 @@ export async function readBalancingMonths(client, months, { baseIncome = {}, exc
 
 // Thin adapter over @actual-app/api. The client version must match the server.
 export async function createActual(cfg) {
+  mkdirSync(cfg.workDir, { recursive: true });
   await api.init({
-    dataDir: cfg.dataDir,
+    dataDir: cfg.workDir,
+    verbose: false, // it would log every purchase the banks send
     serverURL: cfg.actualUrl,
     password: cfg.actualPassword,
   });

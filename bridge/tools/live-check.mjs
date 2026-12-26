@@ -85,7 +85,7 @@ try {
     const p = start('bridge', process.execPath, ['src/main.js'], {
       cwd: bridgeDir,
       env: {
-        ...process.env, ACTUAL_URL: url('proxy'), ACTUAL_PASSWORD: made, ACTUAL_BUDGET_ID: budgetId, DATA_DIR: dir('bridge'),
+        ...process.env, ACTUAL_URL: url('proxy'), ACTUAL_PASSWORD: made, ACTUAL_BUDGET_ID: budgetId, DATA_DIR: dir('bridge'), WORK_DIR: dir('copy'),
         PORT: ports.bridge, HOST: '127.0.0.1', BANK_SYNC_HOURS: '0', BRIDGE_TOKEN: tokens.Ann, BRIDGE_NAME: 'Ann', BRIDGE_TOKEN_2: tokens.Ben, BRIDGE_NAME_2: 'Ben',
       },
     });

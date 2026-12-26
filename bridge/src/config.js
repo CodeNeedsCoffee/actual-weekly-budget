@@ -1,3 +1,5 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { readPeople } from './people.js';
 
 // Reads settings from the environment; secrets are never stored in the repo.
@@ -13,9 +15,9 @@ export function loadConfig(env = process.env) {
   } catch {
     throw new Error(`TZ "${timeZone}" is not a known time zone (example: America/New_York)`);
   }
-  const bankSyncHours = Number(env.BANK_SYNC_HOURS || 6);
-  if (!Number.isFinite(bankSyncHours) || (bankSyncHours !== 0 && bankSyncHours < 2)) {
-    throw new Error('BANK_SYNC_HOURS must be 2 or more, or 0 to turn it off (SimpleFIN allows about 24 requests a day)');
+  const bankSyncHours = Number(env.BANK_SYNC_HOURS || 12);
+  if (!Number.isFinite(bankSyncHours) || (bankSyncHours !== 0 && bankSyncHours < 6)) {
+    throw new Error('BANK_SYNC_HOURS must be 6 or more, or 0 to turn it off (SimpleFIN allows about 24 requests a day)');
   }
   return {
     timeZone,
@@ -27,6 +29,9 @@ export function loadConfig(env = process.env) {
     actualPassword: need('ACTUAL_PASSWORD'),
     budgetId: need('ACTUAL_BUDGET_ID'),
     dataDir: env.DATA_DIR ?? './data',
+    // The Actual client's working copy, fetched again at every start. In compose.yaml /tmp is memory: the client
+    // waits for the disk after every small write, and on hard drives that froze the bridge for minutes.
+    workDir: env.WORK_DIR || join(tmpdir(), 'actual-copy'),
     splitRulesFile: env.SPLIT_RULES_FILE ?? '',
     forecastConfigFile: env.FORECAST_CONFIG_FILE ?? '',
     clientIpHeader: (env.CLIENT_IP_HEADER ?? '').toLowerCase(),
