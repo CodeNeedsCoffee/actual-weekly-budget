@@ -24,13 +24,16 @@ class AheadScreen extends StatelessWidget {
   Widget _page(BuildContext context, Forecast fc) {
     final story = AheadStory(fc);
     final p = data.payoff.value;
-    return RefreshIndicator(
-      onRefresh: data.loadAhead,
-      child: ListView(padding: const EdgeInsets.only(bottom: 24), children: [
+    return Refreshable(
+      data: data,
+      child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.only(bottom: 24), children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 22, 20, 10),
+          padding: const EdgeInsets.fromLTRB(20, 16, 8, 10),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Semantics(header: true, child: Text(story.title, style: context.text.headlineMedium)),
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(child: Semantics(header: true, child: Text(story.title, style: context.text.headlineMedium))),
+              RefreshButton(data: data, slot: data.forecast),
+            ]),
             const SizedBox(height: 8),
             Text(story.detail, style: context.text.bodyLarge),
           ]),
@@ -162,18 +165,24 @@ class _MoveCard extends StatelessWidget {
     if (!ok && context.mounted) say(context, 'Your phone has notifications turned off for Weekly Grind. You can turn them on in the phone’s settings.');
   }
 
+  Future<void> _tell(BuildContext context, Future<String?> Function() what) async {
+    final problem = await what();
+    if (problem != null && context.mounted) say(context, problem);
+  }
+
   @override
   Widget build(BuildContext context) {
     final move = fc.moveFromSavings!, by = fc.moveBy!;
     final cushion = 'your usual ${dollars(fc.buffer)} cushion';
     if (data.moveDone) {
+      final done = fc.moved!, other = done.by.isNotEmpty && done.by != data.me;
       return Panel(
         color: context.tones.goodPanel,
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Nice, you moved ${dollarsUp(data.move.moved!)}', style: context.text.titleMedium),
+          Text(other ? '${done.by} moved ${dollarsUp(done.amount)}' : 'Nice, you moved ${dollarsUp(done.amount)}', style: context.text.titleMedium),
           const SizedBox(height: 4),
           Text('This page catches up when your bank sends it over.', style: context.text.bodyLarge),
-          TextButton(style: _flush, onPressed: data.notMoved, child: const Text('I didn’t move it')),
+          TextButton(style: _flush, onPressed: () => _tell(context, data.notMoved), child: Text(other ? 'It wasn’t moved' : 'I didn’t move it')),
         ]),
       );
     }
@@ -203,7 +212,7 @@ class _MoveCard extends StatelessWidget {
           overflowSpacing: 4,
           children: [
             if (set == null && at != null) FilledButton(onPressed: () => _remind(context, at), child: const Text('Remind me')),
-            TextButton(onPressed: data.movedIt, child: const Text('I moved it')),
+            TextButton(onPressed: () => _tell(context, data.movedIt), child: const Text('I moved it')),
           ],
         ),
       ]),

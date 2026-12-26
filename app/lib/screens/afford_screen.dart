@@ -6,6 +6,7 @@ import '../data/format.dart';
 import '../data/models.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/states.dart';
 
 /// "Can I afford it?": a price, a budget, and an answer that follows along while typing.
 class AffordScreen extends StatefulWidget {
@@ -53,7 +54,7 @@ class _AffordScreenState extends State<AffordScreen> {
           final shown = [for (final id in _order) ?byId[id]];
           final few = _all || shown.length <= _few + 1 ? shown : shown.take(_few).toList();
           return Scaffold(
-            appBar: AppBar(title: const Text('Can I afford it?')),
+            appBar: AppBar(title: const Text('Can I afford it?'), actions: [RefreshButton(data: widget.data, slot: widget.data.week), const SizedBox(width: 4)]),
             body: Column(children: [
               Expanded(
                 child: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 16), children: [

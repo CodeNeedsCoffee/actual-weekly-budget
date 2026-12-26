@@ -174,6 +174,79 @@ void main() {
     expect(story('tight', 50000, [day('2026-12-23', 50000, 50000), day('2026-12-24', 50000, 50000)]).title, 'Checking is getting low');
     expect(story('ok', 250000, [day('2026-12-23', 250000, 250000), day('2026-12-24', 240000, 240000)]).title, 'You’re fine for the next two weeks');
   });
+
+  testWidgets('money the other person moved shows their name and drops this phone’s reminder', (t) async {
+    await start(t);
+    await tap(t, 'Coming up');
+    await tap(t, 'Remind me');
+    expect(reminders.at, isNotNull);
+    bridge.moved = {'amount': 9000000, 'at': '2026-12-23T07:00:00', 'by': 'Ben'};
+    clock = () => DateTime(2026, 12, 23, 8, 2);
+    await tap(t, 'This week'); // two minutes later, so everything is read again
+    await tap(t, 'Coming up');
+    expect(find.textContaining('Ben moved'), findsOneWidget);
+    expect(find.text('I moved it'), findsNothing);
+    expect(reminders.at, isNull);
+  });
+
+  testWidgets('saying it was moved needs the server, so the other person hears about it', (t) async {
+    await start(t);
+    await tap(t, 'Coming up');
+    bridge.failWrites = true;
+    await tap(t, 'I moved it');
+    expect(find.textContaining('Nice, you moved'), findsNothing);
+    expect(find.textContaining('Can’t connect'), findsOneWidget);
+  });
+
+  testWidgets('every page can be refreshed, by pulling and with a button', (t) async {
+    await start(t);
+    Future<void> check(String page) async {
+      expect(find.byTooltip('Refresh').hitTestable(), findsOneWidget, reason: page);
+      if (page == 'Can I afford it?') return;
+      final before = bridge.reads;
+      await t.fling(find.byType(Scrollable).hitTestable().first, const Offset(0, 400), 1200);
+      await t.pumpAndSettle();
+      expect(bridge.reads, greaterThan(before), reason: page);
+    }
+
+    await check('This week');
+    await tap(t, 'Can I afford it?');
+    await check('Can I afford it?');
+    await t.pageBack();
+    await t.pumpAndSettle();
+    for (final page in ['Sort', 'Coming up', 'More']) {
+      await tap(t, page);
+      await check(page);
+    }
+    for (final page in ['Monthly tidy-up', 'Bank accounts', 'Undo a past change']) {
+      await tap(t, page);
+      await check(page);
+      await t.pageBack();
+      await t.pumpAndSettle();
+    }
+  });
+
+  testWidgets('an open app picks up the other person’s changes by itself, and rests in the background', (t) async {
+    await start(t);
+    final before = bridge.reads;
+    clock = () => DateTime(2026, 12, 23, 8, 1);
+    await t.pump(const Duration(minutes: 1));
+    expect(find.text('Checking for changes…'), findsNothing);
+    await t.pumpAndSettle();
+    final after = bridge.reads;
+    expect(after, greaterThan(before));
+    for (final s in [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]) {
+      t.binding.handleAppLifecycleStateChanged(s);
+    }
+    clock = () => DateTime(2026, 12, 23, 9);
+    await t.pump(const Duration(minutes: 5));
+    expect(bridge.reads, after);
+    for (final s in [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+      t.binding.handleAppLifecycleStateChanged(s);
+    }
+    await t.pumpAndSettle();
+    expect(bridge.reads, greaterThan(after));
+  });
 }
 
 class _Memory implements ResponseCache {

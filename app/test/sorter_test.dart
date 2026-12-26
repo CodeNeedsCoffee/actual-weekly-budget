@@ -81,4 +81,24 @@ void main() {
     s.again();
     expect(s.queue.map((t) => t.id), ['a', 'new']);
   });
+
+  test('a purchase someone else sorted first keeps their choice and is not asked again', () async {
+    bridge.conflictNow = 'Fun';
+    s.pick(food);
+    await rest();
+    expect(s.queue.map((t) => t.id), ['b', 'c']);
+    expect(s.log, isEmpty);
+    expect(s.problem, contains('already sorted into Fun'));
+  });
+
+  test('undo leaves a purchase alone that someone else changed since', () async {
+    s.pick(food);
+    await rest();
+    bridge.conflictNow = 'Fun';
+    s.undo();
+    await rest();
+    expect(s.queue.map((t) => t.id), ['b', 'c']);
+    expect(s.isSaved(item('a')), isFalse);
+    expect(s.problem, contains('changed on another phone'));
+  });
 }

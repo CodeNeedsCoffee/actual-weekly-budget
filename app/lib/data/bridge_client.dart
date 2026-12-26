@@ -13,6 +13,12 @@ class BridgeException implements Exception {
   String toString() => message;
 }
 
+/// Someone else changed the same thing first. [now] is where it is, when the server said so.
+class BridgeConflict extends BridgeException {
+  BridgeConflict(super.message, [this.now]);
+  final String? now;
+}
+
 /// Talks to the bridge service; the base URL and token come from the user's settings.
 class BridgeClient {
   BridgeClient({
@@ -160,7 +166,7 @@ class BridgeClient {
   }
 
   Future<void> setCategory(String transactionId, String categoryId) =>
-      _post('/transactions/$transactionId/category', {'categoryId': categoryId}, timeout: const Duration(seconds: 30));
+      _post('/transactions/$transactionId/category', {'categoryId': categoryId}, timeout: const Duration(seconds: 30), conflict: 'That purchase was already sorted');
 
   Future<void> split(String transactionId, List<Map<String, dynamic>> parts) =>
       _post('/transactions/$transactionId/split', {'parts': parts}, timeout: const Duration(seconds: 30), conflict: 'That purchase was already split');
@@ -170,9 +176,12 @@ class BridgeClient {
       '/transactions/$transactionId/uncategorize', categoryId == null ? {'split': true} : {'categoryId': categoryId},
       timeout: const Duration(seconds: 30), conflict: 'It was changed somewhere else since');
 
-  Future<List<AccountSync>> syncStatus() async {
+  Future<({List<AccountSync> accounts, int everyHours})> syncStatus() async {
     final json = await _getJson('/sync/status');
-    return [for (final a in json['accounts'] as List) AccountSync.fromJson(a as Map<String, dynamic>)];
+    return (
+      accounts: [for (final a in json['accounts'] as List) AccountSync.fromJson(a as Map<String, dynamic>)],
+      everyHours: (json['everyHours'] as num? ?? 0).round(),
+    );
   }
 
   /// Runs the bank sync; a long call, so it waits up to two minutes.
@@ -188,6 +197,9 @@ class BridgeClient {
   static const _forecastPath = '/forecast?days=14';
   Future<Forecast> forecast() async => Forecast.fromJson(await _getJson(_forecastPath));
   Future<Forecast?> savedForecast() => saved(_forecastPath, Forecast.fromJson);
+
+  /// Tells the household that [amount] was moved to Checking, or with null that it was not.
+  Future<void> setMoved(int? amount) => _post('/forecast/moved', {'amount': amount}, timeout: const Duration(seconds: 30));
 
   Future<Payoff?> payoff() async {
     try {
@@ -241,10 +253,18 @@ class BridgeClient {
     }
     if (_gatewayDown(res.statusCode)) throw BridgeException('Can’t connect right now');
     if (res.statusCode == 401) throw BridgeException('The server did not accept your token');
-    if (res.statusCode == 409) throw BridgeException(conflict);
+    if (res.statusCode == 409) throw BridgeConflict(conflict, _now(res.body));
     if (res.statusCode == 500 && path.endsWith('/apply')) throw BridgeException(_applyError(res.body));
     if (res.statusCode != 200) throw BridgeException(_serverError(res.statusCode));
     return jsonDecode(res.body) as Map<String, dynamic>;
+  }
+
+  static String? _now(String body) {
+    try {
+      return (jsonDecode(body) as Map<String, dynamic>)['now'] as String?;
+    } catch (_) {
+      return null;
+    }
   }
 
   static String _serverError(int status) => switch (status) {
@@ -272,6 +292,9 @@ class BridgeClient {
     final json = await _post('/balancing/revert', {'id': logId});
     return (json['conflicts'] as List).length;
   }
+
+  /// The name the server knows this phone's token by; empty when it has none.
+  Future<String> person() async => (await _getJson('/health', cached: false))['name'] as String? ?? '';
 
   Future<String> health() async {
     final json = await _getJson('/health', cached: false);

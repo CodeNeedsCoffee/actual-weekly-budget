@@ -73,7 +73,7 @@ void syncTests() {
           '{"accounts":[{"id":"a","name":"Checking","hoursAgo":3.2,"latestTransaction":"2026-11-23","stale":false},{"id":"b","name":"Card","hoursAgo":null,"latestTransaction":null,"stale":true}]}',
           200)),
     );
-    final a = await c.syncStatus();
+    final a = (await c.syncStatus()).accounts;
     expect(a.first.stale, isFalse);
     expect(span(a.first.hoursAgo!), '3 hours');
     expect(a.last.stale, isTrue);

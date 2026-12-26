@@ -5,9 +5,10 @@ import '../data/settings.dart';
 import '../theme.dart';
 
 class SettingsScreen extends StatelessWidget {
-  const SettingsScreen({super.key, required this.client, required this.onDisconnect});
+  const SettingsScreen({super.key, required this.client, required this.onDisconnect, this.me = ''});
   final BridgeClient client;
   final VoidCallback onDisconnect;
+  final String me;
 
   Future<void> _change(BuildContext context) async {
     final sure = await showDialog<bool>(
@@ -46,6 +47,7 @@ class SettingsScreen extends StatelessWidget {
           const SizedBox(height: 20),
           Text('Connection', style: context.text.titleMedium),
           const SizedBox(height: 6),
+          if (me.isNotEmpty) Text('Signed in as $me', style: context.text.bodyLarge),
           Text(client.baseUrl, style: context.text.bodyLarge!.copyWith(color: context.scheme.onSurfaceVariant)),
           const SizedBox(height: 12),
           Align(

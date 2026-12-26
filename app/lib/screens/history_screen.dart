@@ -57,25 +57,28 @@ class _HistoryScreenState extends State<HistoryScreen> {
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: widget.data,
         builder: (context, _) => Scaffold(
-          appBar: AppBar(title: const Text('Undo a past change')),
+          appBar: AppBar(title: const Text('Undo a past change'), actions: [RefreshButton(data: widget.data, slot: widget.data.history), const SizedBox(width: 4)]),
           body: SlotView(
             slot: widget.data.history,
             onRetry: widget.data.loadHistory,
-            builder: (context, entries) => entries.isEmpty
-                ? Center(child: Padding(padding: const EdgeInsets.all(32), child: Text('Changes from the monthly tidy-up show up here.', textAlign: TextAlign.center, style: context.text.bodyLarge)))
-                : ListView(children: [
+            builder: (context, entries) => Refreshable(
+              data: widget.data,
+              child: ListView(physics: const AlwaysScrollableScrollPhysics(), children: entries.isEmpty
+                ? [Padding(padding: const EdgeInsets.all(32), child: Text('Changes from the monthly tidy-up show up here.', textAlign: TextAlign.center, style: context.text.bodyLarge))]
+                : [
                     for (final e in entries)
                       ListTile(
                         minVerticalPadding: 14,
                         contentPadding: const EdgeInsets.fromLTRB(20, 0, 8, 0),
                         title: Text(_name(e), style: context.text.titleMedium),
-                        subtitle: Text(pastDay(DateTime.parse(e.at).toLocal()), style: context.text.bodyMedium!.copyWith(color: context.scheme.onSurfaceVariant)),
+                        subtitle: Text('${pastDay(DateTime.parse(e.at).toLocal())}${e.by.isEmpty ? '' : e.by == widget.data.me ? ', by you' : ', by ${e.by}'}', style: context.text.bodyMedium!.copyWith(color: context.scheme.onSurfaceVariant)),
                         trailing: _busy == e.id
                             ? const Padding(padding: EdgeInsets.all(12), child: SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 3)))
                             : TextButton(onPressed: _busy != null ? null : () => _undo(e), child: const Text('Undo')),
                         shape: Border(bottom: BorderSide(color: context.scheme.outlineVariant)),
                       ),
                   ]),
+            ),
           ),
         ),
       );

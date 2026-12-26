@@ -30,14 +30,14 @@ class _SortScreenState extends State<SortScreen> {
           final failed = _data.inbox.error != null ? _data.inbox : _data.categories;
           return Scaffold(
             appBar: AppBar(title: const Text('Sort'), actions: [
-              IconButton(tooltip: 'Refresh', onPressed: _data.inbox.loading ? null : _data.loadInbox, icon: const Icon(Icons.refresh)),
+              RefreshButton(data: _data, slot: _data.inbox),
               const SizedBox(width: 4),
             ]),
             body: !ready
                 ? SlotView(slot: failed, onRetry: _data.loadInbox, builder: (_, _) => const Center(child: CircularProgressIndicator()))
                 : Column(children: [
                     if (_sorter.current != null) OfflineNote(data: _data, slot: _data.inbox),
-                    Expanded(child: _sorter.current == null ? _done(context) : _question(context, _sorter.current!)),
+                    Expanded(child: Refreshable(data: _data, child: _sorter.current == null ? _done(context) : _question(context, _sorter.current!))),
                     if (_sorter.log.isNotEmpty || _sorter.problem != null) _bar(context),
                   ]),
           );
@@ -87,7 +87,7 @@ class _SortScreenState extends State<SortScreen> {
     final all = _allFor == t.id;
     final muted = context.text.bodyMedium!.copyWith(color: context.scheme.onSurfaceVariant);
     final incoming = t.amount > 0;
-    return ListView(key: ValueKey(t.id), padding: const EdgeInsets.fromLTRB(20, 2, 20, 16), children: [
+    return ListView(key: ValueKey(t.id), physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.fromLTRB(20, 2, 20, 16), children: [
       _Progress(done: _sorter.log.length, total: _sorter.total),
       const SizedBox(height: 20),
       Text(shopName(t.payee), maxLines: 3, overflow: TextOverflow.ellipsis, style: context.text.headlineSmall),

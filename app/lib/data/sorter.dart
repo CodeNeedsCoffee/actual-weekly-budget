@@ -107,7 +107,11 @@ class Sorter extends ChangeNotifier {
     if (identical(has, _want[t.id])) return;
     try {
       if (has != null) {
-        await _client.uncategorize(t.id, categoryId: has.categoryId);
+        try {
+          await _client.uncategorize(t.id, categoryId: has.categoryId);
+        } on BridgeConflict {
+          return _leave(t, '${shopName(t.payee)} was changed on another phone, so it stays as it is now.');
+        }
         _saved.remove(t.id);
         _changed = true;
       }
@@ -116,6 +120,8 @@ class Sorter extends ChangeNotifier {
       await (want.parts == null ? _client.setCategory(t.id, want.categoryId!) : _client.split(t.id, want.parts!));
       _saved[t.id] = want;
       _changed = true;
+    } on BridgeConflict catch (e) {
+      _leave(t, '${shopName(t.payee)} was already sorted${e.now == null ? '' : ' into ${e.now}'}, so it stays there.');
     } catch (e) {
       final why = e is BridgeException ? e.message : 'Something went wrong';
       _failed = true;
@@ -132,6 +138,16 @@ class Sorter extends ChangeNotifier {
         problem = '${shopName(t.payee)} wasn’t saved, so it’s back in the list. $why.';
       }
     }
+  }
+
+  /// Someone else dealt with [t] first: their choice stands, and it is not asked again here.
+  void _leave(InboxTransaction t, String why) {
+    _failed = _changed = true; // read both lists again
+    _saved.remove(t.id);
+    _want.remove(t.id);
+    queue.removeWhere((x) => x.id == t.id);
+    log.removeWhere((s) => s.item.id == t.id);
+    problem = why;
   }
 
   @override

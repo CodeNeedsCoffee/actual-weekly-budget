@@ -60,9 +60,9 @@ class _WeekScreenState extends State<WeekScreen> {
     final toSort = data.sorter.unsorted;
     final fc = data.forecast.value;
     final move = fc?.moveFromSavings ?? 0;
-    return RefreshIndicator(
-      onRefresh: data.loadAll,
-      child: ListView(padding: const EdgeInsets.only(bottom: 12), children: [
+    return Refreshable(
+      data: data,
+      child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.only(bottom: 12), children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 16, 8, 14),
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -74,7 +74,7 @@ class _WeekScreenState extends State<WeekScreen> {
                 Text(data.week.loading ? 'Checking for changes…' : _daysLeft(w), style: context.text.bodyMedium!.copyWith(color: context.scheme.onSurfaceVariant)),
               ]),
             ),
-            IconButton(tooltip: 'Refresh', onPressed: data.week.loading ? null : data.loadAll, icon: const Icon(Icons.refresh)),
+            RefreshButton(data: data, slot: data.week),
           ]),
         ),
         OfflineNote(data: data, slot: data.week),

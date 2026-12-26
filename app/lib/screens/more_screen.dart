@@ -4,6 +4,7 @@ import '../data/app_data.dart';
 import '../data/format.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/states.dart';
 import 'accounts_screen.dart';
 import 'history_screen.dart';
 import 'settings_screen.dart';
@@ -24,8 +25,8 @@ class MoreScreen extends StatelessWidget {
           String waiting(Slot<Object?> s) => s.error ?? 'Checking…';
           final questions = tidy.value?.questions ?? 0;
           return Scaffold(
-            appBar: AppBar(title: const Text('More')),
-            body: ListView(children: [
+            appBar: AppBar(title: const Text('More'), actions: [RefreshButton(data: data, slot: accounts), const SizedBox(width: 4)]),
+            body: Refreshable(data: data, child: ListView(physics: const AlwaysScrollableScrollPhysics(), children: [
               _Row(
                 icon: Icons.auto_awesome_outlined,
                 title: 'Monthly tidy-up',
@@ -63,9 +64,9 @@ class MoreScreen extends StatelessWidget {
                 icon: Icons.tune,
                 title: 'Settings',
                 note: 'Light or dark, connection',
-                onTap: () => open(context, SettingsScreen(client: data.client, onDisconnect: onDisconnect)),
+                onTap: () => open(context, SettingsScreen(client: data.client, me: data.me, onDisconnect: onDisconnect)),
               ),
-            ]),
+            ])),
           );
         },
       );

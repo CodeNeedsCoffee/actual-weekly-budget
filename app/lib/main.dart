@@ -341,7 +341,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
               ),
             const SizedBox(height: 8),
             _field(_url, 'Server address', help: 'It starts with https://', keyboard: TextInputType.url),
-            _field(_token, 'Token', help: 'The BRIDGE_TOKEN from your server', secret: true, onDone: _busy ? null : _connect),
+            _field(_token, 'Token', help: 'Your own token from the server. Each person has a different one', secret: true, onDone: _busy ? null : _connect),
             const SizedBox(height: 8),
             ExpansionTile(
               tilePadding: EdgeInsets.zero,

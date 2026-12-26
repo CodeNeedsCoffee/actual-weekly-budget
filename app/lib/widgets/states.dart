@@ -4,6 +4,25 @@ import '../data/app_data.dart';
 import '../data/format.dart';
 import '../theme.dart';
 
+/// Pull down to read everything again. [child] has to scroll, also when it is short.
+class Refreshable extends StatelessWidget {
+  const Refreshable({super.key, required this.data, required this.child});
+  final AppData data;
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => RefreshIndicator(onRefresh: data.loadAll, child: child);
+}
+
+/// The same as pulling down, for those who cannot or do not know to.
+class RefreshButton extends StatelessWidget {
+  const RefreshButton({super.key, required this.data, required this.slot});
+  final AppData data;
+  final Slot<Object?> slot;
+  @override
+  Widget build(BuildContext context) =>
+      IconButton(tooltip: 'Refresh', onPressed: slot.loading ? null : data.loadAll, icon: const Icon(Icons.refresh));
+}
+
 /// Shows a slot's value, or what stands in for it: a spinner on the first load, a way to retry when that failed.
 class SlotView<T> extends StatelessWidget {
   const SlotView({super.key, required this.slot, required this.onRetry, required this.builder});
@@ -50,6 +69,7 @@ class DoneView extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
         builder: (_, box) => SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
           child: ConstrainedBox(
             constraints: BoxConstraints(minHeight: box.maxHeight, minWidth: box.maxWidth),
             child: Padding(

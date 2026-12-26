@@ -52,7 +52,11 @@ class FakeBridge {
   var applied = <String>[];
   var forecast = 'tight';
   var down = false;
+  int reads = 0;
   bool failWrites = false;
+  String? conflictNow; // set: someone else was first, and it is now here
+  Map? moved; // what either person said about moving money
+  String me = 'Ann';
   final sent = <String>[]; // every write, as "path body"
   List path() {
     final ev = {
@@ -93,10 +97,15 @@ class FakeBridge {
         applied.remove((jsonDecode(r.body) as Map)['id']);
         return {'conflicts': []};
       }
+      if (u.path == '/forecast/moved') {
+        final amount = (jsonDecode(r.body) as Map)['amount'];
+        moved = amount == null ? null : {'amount': amount, 'at': '2026-12-23T08:00:00', 'by': me};
+      }
       return {'ok': true};
     }
     final over = 38215 - (applied.contains('balancing') ? 24000 : 0) - (applied.contains('rebalance') ? 9300 : 0);
     return switch (u.path) {
+      '/health' => {'ok': true, 'apiClientVersion': '1', 'name': me},
       '/weekly' => {'date': '2026-12-23', 'categories': cats},
       '/categories' => {
         'categories': [
@@ -154,6 +163,7 @@ class FakeBridge {
           'cardTotal': -14300,
           'warnings': ['Schedule "Water" has no account, so it is counted against Checking'],
           'path': p,
+          'moved': moved,
         };
       }(),
       '/payoff' => {
@@ -194,7 +204,7 @@ class FakeBridge {
       },
       '/balancing/log' => {
         'entries': [
-          {'id': 'x', 'at': '2026-12-01T20:00:00Z', 'kind': 'rebalance', 'used': {}, 'moved': 6200, 'cells': 4},
+          {'id': 'x', 'at': '2026-12-01T20:00:00Z', 'by': 'Ben', 'kind': 'rebalance', 'used': {}, 'moved': 6200, 'cells': 4},
           {
             'id': 'y',
             'at': '2026-12-01T20:01:00Z',
@@ -275,6 +285,8 @@ class FakeBridge {
     retryDelays: const [],
     client: MockClient((r) async {
       if (down || (failWrites && r.method == 'POST')) return http.Response('', 502);
+      if (conflictNow != null && r.url.path.startsWith('/transactions/')) return http.Response(jsonEncode({'error': 'already sorted', 'now': conflictNow}), 409);
+      if (r.method == 'GET') reads++;
       final b = body(r);
       return http.Response.bytes(utf8.encode(jsonEncode(b ?? {})), b == null ? 404 : 200);
     }),

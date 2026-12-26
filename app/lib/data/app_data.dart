@@ -17,19 +17,6 @@ class Slot<T> {
   int _turn = 0;
 }
 
-/// What the person did about moving money to Checking.
-class MoveNote {
-  MoveNote({this.moved, this.at, this.remindAt});
-  factory MoveNote.fromJson(Map<String, dynamic> j) => MoveNote(
-        moved: j['moved'] as int?,
-        at: j['at'] == null ? null : DateTime.parse(j['at'] as String),
-        remindAt: j['remindAt'] == null ? null : DateTime.parse(j['remindAt'] as String),
-      );
-  final int? moved; // cents they said they moved
-  final DateTime? at, remindAt;
-  Map<String, dynamic> toJson() => {'moved': moved, 'at': at?.toIso8601String(), 'remindAt': remindAt?.toIso8601String()};
-}
-
 /// Everything the screens show, in one place, so a change on one screen reaches the others.
 class AppData extends ChangeNotifier {
   AppData(this.client, {Reminders? reminders}) : reminders = reminders ?? PhoneReminders() {
@@ -49,9 +36,11 @@ class AppData extends ChangeNotifier {
   final tidy = Slot<TidyPlan>();
   final history = Slot<List<BalanceLogEntry>>();
   bool syncing = false;
+  int bankHours = 0; // how often the server asks the banks itself; 0: it does not
   DateTime? loadedAt;
-  MoveNote move = MoveNote();
-  bool _gone = false;
+  DateTime? _remindAt;
+  String me = ''; // the name this phone's token goes by
+  bool _gone = false, _quiet = false;
 
   @override
   void notifyListeners() {
@@ -67,8 +56,10 @@ class AppData extends ChangeNotifier {
 
   Future<void> _fill<T>(Slot<T> s, Future<T> Function() get, {Future<T?> Function()? saved}) async {
     final turn = ++s._turn;
-    s.loading = true;
-    notifyListeners();
+    if (!_quiet || s.value == null) {
+      s.loading = true;
+      notifyListeners();
+    }
     if (saved != null && s.value == null) {
       unawaited(saved().then((v) {
         if (v == null || s.value != null || !s.loading || s._turn != turn) return;
@@ -96,8 +87,24 @@ class AppData extends ChangeNotifier {
     if (!_gone && inbox.error == null && inbox.value != null) sorter.update(inbox.value!.items);
   }
 
-  Future<void> loadAhead() => Future.wait([_fill(forecast, client.forecast, saved: client.savedForecast), _fill(payoff, client.payoff)]);
-  Future<void> loadAccounts() => _fill(accounts, client.syncStatus);
+  Future<void> loadAhead() async {
+    await Future.wait([_fill(forecast, client.forecast, saved: client.savedForecast), _fill(payoff, client.payoff)]);
+    await _reminderRead;
+    if (moveDone && reminderSet != null) await cancelReminder(); // someone else took care of it
+  }
+
+  Future<void> _loadMe() async {
+    try {
+      me = await client.person();
+      notifyListeners();
+    } on BridgeException catch (_) {}
+  }
+
+  Future<void> loadAccounts() => _fill(accounts, () async {
+        final s = await client.syncStatus();
+        bankHours = s.everyHours;
+        return s.accounts;
+      });
   Future<void> loadHistory() => _fill(history, () async => (await client.balancingLog()).reversed.toList());
 
   Future<void> loadTidy() => _fill(tidy, () async {
@@ -110,9 +117,23 @@ class AppData extends ChangeNotifier {
         return TidyPlan(extra: r[0] as BalanceProposal, spare: r[1] as RebalanceProposal, sweep: r[2] as SweepProposal?, recovery: r[3] as Recovery);
       });
 
+  /// Someone else may have changed things since, so a look at the app starts from fresh numbers.
+  void refreshIfOld() {
+    final loaded = loadedAt;
+    if (loaded == null || client.offlineSince.value != null) {
+      loadAll();
+      return;
+    }
+    final age = clock().difference(loaded);
+    if (age < const Duration(minutes: 1)) return;
+    _quiet = age < const Duration(minutes: 5); // nearly fresh: no need to say it is being checked
+    loadAll();
+    _quiet = false; // every load above has started by now
+  }
+
   Future<void> loadAll() async {
     loadedAt = clock();
-    await Future.wait([_loadMove(), loadWeek(), loadInbox(), loadAhead(), loadAccounts(), loadTidy(), loadHistory()]);
+    await Future.wait([_loadMe(), loadWeek(), loadInbox(), loadAhead(), loadAccounts(), loadTidy(), loadHistory()]);
   }
 
   /// After budgets were changed by the tidy-up or an undo.
@@ -142,11 +163,11 @@ class AppData extends ChangeNotifier {
 
   // ---- Moving money to Checking ----
 
-  /// They said the money was moved, and the bank has had less than a week to show it.
+  /// Someone in the household said the money was moved, and the bank has had less than a week to show it.
   bool get moveDone {
-    final fix = forecast.value?.moveFromSavings, moved = move.moved, at = move.at;
-    if (fix == null || moved == null || at == null) return false;
-    return fix <= moved * 1.1 && clock().difference(at) < const Duration(days: 7);
+    final fix = forecast.value?.moveFromSavings, moved = forecast.value?.moved;
+    if (fix == null || moved == null) return false;
+    return fix <= moved.amount * 1.1 && clock().difference(moved.at) < const Duration(days: 7);
   }
 
   /// Checking needs attention: it could drop under the cushion and nothing was done about it yet.
@@ -163,24 +184,25 @@ class AppData extends ChangeNotifier {
     return null;
   }
 
-  DateTime? get reminderSet => move.remindAt != null && move.remindAt!.isAfter(clock()) ? move.remindAt : null;
+  DateTime? get reminderSet => _remindAt != null && _remindAt!.isAfter(clock()) ? _remindAt : null;
 
-  // Kept in the encrypted copy, because it holds an amount.
-  String get _moveKey => '${client.baseUrl}#move';
+  String get _reminderKey => '${client.baseUrl}#move';
 
-  Future<void> _loadMove() async {
+  late final _reminderRead = _loadReminder();
+  Future<void> _loadReminder() async {
     try {
-      final saved = await client.cache?.get(_moveKey);
-      if (saved != null) move = MoveNote.fromJson(jsonDecode(saved.body) as Map<String, dynamic>);
+      final saved = await client.cache?.get(_reminderKey);
+      final at = saved == null ? null : (jsonDecode(saved.body) as Map<String, dynamic>)['remindAt'] as String?;
+      if (at != null) _remindAt = DateTime.parse(at);
       notifyListeners();
     } catch (_) {}
   }
 
-  Future<void> _setMove(MoveNote m) async {
-    move = m;
+  Future<void> _setReminder(DateTime? at) async {
+    _remindAt = at;
     notifyListeners();
     try {
-      await client.cache?.put(_moveKey, jsonEncode(m.toJson()));
+      await client.cache?.put(_reminderKey, jsonEncode({'remindAt': at?.toIso8601String()}));
     } catch (_) {}
   }
 
@@ -191,27 +213,28 @@ class AppData extends ChangeNotifier {
     } catch (_) {
       return false;
     }
-    await _setMove(MoveNote(remindAt: at));
+    await _setReminder(at);
     return true;
   }
 
-  Future<void> _dropReminder() async {
+  Future<void> cancelReminder() async {
     try {
       await reminders.cancel();
     } catch (_) {}
+    await _setReminder(null);
   }
 
-  Future<void> cancelReminder() async {
-    await _dropReminder();
-    await _setMove(MoveNote());
-  }
+  /// Both return what went wrong, if anything: the others only hear about it when the server does.
+  Future<String?> movedIt() => _tellMoved(forecast.value?.moveFromSavings);
+  Future<String?> notMoved() => _tellMoved(null);
 
-  Future<void> movedIt() async {
-    final amount = forecast.value?.moveFromSavings;
-    if (amount == null) return;
-    if (reminderSet != null) await _dropReminder();
-    await _setMove(MoveNote(moved: amount, at: clock()));
+  Future<String?> _tellMoved(int? amount) async {
+    try {
+      await client.setMoved(amount);
+    } on BridgeException catch (e) {
+      return '${e.message}.';
+    }
+    await loadAhead();
+    return null;
   }
-
-  Future<void> notMoved() => _setMove(MoveNote());
 }

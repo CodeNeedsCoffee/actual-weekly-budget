@@ -30,13 +30,15 @@ class AccountsScreen extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: data,
         builder: (context, _) => Scaffold(
-          appBar: AppBar(title: const Text('Bank accounts')),
+          appBar: AppBar(title: const Text('Bank accounts'), actions: [RefreshButton(data: data, slot: data.accounts), const SizedBox(width: 4)]),
           body: SlotView(
             slot: data.accounts,
             onRetry: data.loadAccounts,
-            builder: (context, accounts) => accounts.isEmpty
-                ? const Center(child: Text('No bank accounts are linked in Actual'))
-                : ListView(children: [
+            builder: (context, accounts) => Refreshable(
+              data: data,
+              child: ListView(physics: const AlwaysScrollableScrollPhysics(), children: accounts.isEmpty
+                  ? const [Padding(padding: EdgeInsets.all(32), child: Text('No bank accounts are linked in Actual', textAlign: TextAlign.center))]
+                  : [
                     OfflineNote(data: data, slot: data.accounts),
                     for (final a in accounts)
                       ListTile(
@@ -50,8 +52,14 @@ class AccountsScreen extends StatelessWidget {
                       Padding(
                         padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
                         child: Text('If updating doesn’t help, the bank may want you to sign in again. You can do that in Actual.', style: context.text.bodyMedium),
+                      )
+                    else if (data.bankHours > 0)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+                        child: Text('Your server asks your banks every ${plural(data.bankHours, 'hour')}.', style: context.text.bodyMedium),
                       ),
                   ]),
+            ),
           ),
           bottomNavigationBar: BottomAction(
             child: FilledButton(

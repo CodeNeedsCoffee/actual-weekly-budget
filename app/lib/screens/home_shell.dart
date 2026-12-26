@@ -1,9 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../data/app_data.dart';
 import '../data/bridge_client.dart';
-import '../data/format.dart';
 import '../data/reminders.dart';
 import '../theme.dart';
 import 'ahead_screen.dart';
@@ -23,16 +24,21 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   late final _data = AppData(widget.client, reminders: widget.reminders);
   int _index = 0;
+  Timer? _often; // keeps an open app up to date with what the other person does
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _data.loadAll();
+    _keepFresh();
   }
+
+  void _keepFresh() => _often ??= Timer.periodic(const Duration(minutes: 1), (_) => _data.refreshIfOld());
 
   @override
   void dispose() {
+    _often?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _data.dispose();
     super.dispose();
@@ -40,13 +46,19 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed) return;
-    final loaded = _data.loadedAt;
-    final old = loaded == null || clock().difference(loaded) > const Duration(minutes: 5);
-    if (old || widget.client.offlineSince.value != null) _data.loadAll();
+    if (state == AppLifecycleState.resumed) {
+      _data.refreshIfOld();
+      _keepFresh();
+    } else {
+      _often?.cancel();
+      _often = null;
+    }
   }
 
-  void _go(int i) => setState(() => _index = i);
+  void _go(int i) {
+    setState(() => _index = i);
+    _data.refreshIfOld();
+  }
 
   void _disconnect() {
     if (_data.reminderSet != null) _data.cancelReminder();

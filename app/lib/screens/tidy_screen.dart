@@ -171,7 +171,7 @@ class _TidyScreenState extends State<TidyScreen> {
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: _data,
         builder: (context, _) => Scaffold(
-          appBar: AppBar(title: const Text('Monthly tidy-up')),
+          appBar: AppBar(title: const Text('Monthly tidy-up'), actions: [RefreshButton(data: _data, slot: _data.tidy), const SizedBox(width: 4)]),
           body: _starting
               ? const Center(child: CircularProgressIndicator(semanticsLabel: 'Loading'))
               : SlotView(
@@ -179,7 +179,7 @@ class _TidyScreenState extends State<TidyScreen> {
                   onRetry: _data.loadTidy,
                   builder: (context, p) {
                     final open = _open(p);
-                    return open.isEmpty ? _done(p) : _question(p, open);
+                    return Refreshable(data: _data, child: open.isEmpty ? _done(p) : _question(p, open));
                   },
                 ),
         ),
@@ -242,6 +242,7 @@ class _TidyScreenState extends State<TidyScreen> {
     final cash = kind == _Kind.sweep ? sweep!.cash : null;
     return LayoutBuilder(
       builder: (context, box) => SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
         child: ConstrainedBox(
           constraints: BoxConstraints(minHeight: box.maxHeight),
           child: Padding(

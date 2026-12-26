@@ -164,8 +164,18 @@ class ForecastDay {
   final int balanceWith, balanceWithout;
 }
 
+/// Money someone in the household says they moved to Checking.
+class MovedMoney {
+  MovedMoney({required this.amount, required this.at, this.by = ''});
+  factory MovedMoney.fromJson(Map<String, dynamic> j) =>
+      MovedMoney(amount: j['amount'] as int, at: DateTime.parse(j['at'] as String).toLocal(), by: j['by'] as String? ?? '');
+  final int amount;
+  final DateTime at;
+  final String by;
+}
+
 class Forecast {
-  Forecast({required this.today, required this.status, required this.startBalance, required this.buffer, required this.lowDate, required this.lowAmount, required this.lowWithDate, required this.lowWithAmount, required this.moveFromSavings, required this.fixBefore, required this.stillShort, required this.path, required this.cardTotal, required this.warnings});
+  Forecast({required this.today, required this.status, required this.startBalance, required this.buffer, required this.lowDate, required this.lowAmount, required this.lowWithDate, required this.lowWithAmount, required this.moveFromSavings, required this.fixBefore, required this.stillShort, required this.path, required this.cardTotal, required this.warnings, this.moved});
   factory Forecast.fromJson(Map<String, dynamic> j) {
     final low = j['lowWithoutIncome'] as Map<String, dynamic>;
     final lowWith = j['lowWithIncome'] as Map<String, dynamic>;
@@ -185,8 +195,10 @@ class Forecast {
       path: [for (final d in j['path'] as List) ForecastDay.fromJson(d as Map<String, dynamic>)],
       cardTotal: j['cardTotal'] as int,
       warnings: [for (final w in j['warnings'] as List) w as String],
+      moved: j['moved'] == null ? null : MovedMoney.fromJson(j['moved'] as Map<String, dynamic>),
     );
   }
+  final MovedMoney? moved;
   final DateTime today;
   final String status, lowDate, lowWithDate; // ok | tight | bounce
   final int startBalance, buffer, lowAmount, lowWithAmount, stillShort, cardTotal;
@@ -268,7 +280,7 @@ class BalanceProposal {
 }
 
 class BalanceLogEntry {
-  BalanceLogEntry({required this.id, required this.at, required this.kind, required this.total, required this.cells});
+  BalanceLogEntry({required this.id, required this.at, required this.kind, required this.total, required this.cells, this.by = ''});
   factory BalanceLogEntry.fromJson(Map<String, dynamic> j) => BalanceLogEntry(
         id: j['id'] as String,
         at: j['at'] as String,
@@ -277,8 +289,10 @@ class BalanceLogEntry {
             ? (j['moved'] as int? ?? 0)
             : (j['used'] as Map).values.fold<int>(0, (s, v) => s + (v as int)),
         cells: j['cells'] as int,
+        by: j['by'] as String? ?? '',
       );
   final String id, at, kind; // kind: apply | manual
+  final String by; // who made the change, when the server knows
   final int total, cells;
 }
 

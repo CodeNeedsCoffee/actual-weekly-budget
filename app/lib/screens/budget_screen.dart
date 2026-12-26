@@ -5,6 +5,7 @@ import '../data/format.dart';
 import '../data/models.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/states.dart';
 import 'afford_screen.dart';
 
 /// One budget: what is left this week, and what that means for the month.
@@ -21,8 +22,8 @@ class BudgetScreen extends StatelessWidget {
           final b = w.budgets.where((x) => x.id == id).firstOrNull;
           if (b == null) return Scaffold(appBar: AppBar(), body: const Center(child: Text('This budget is no longer there')));
           return Scaffold(
-            appBar: AppBar(title: Text(b.name)),
-            body: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 20), children: _body(context, w, b)),
+            appBar: AppBar(title: Text(b.name), actions: [RefreshButton(data: data, slot: data.week), const SizedBox(width: 4)]),
+            body: Refreshable(data: data, child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.fromLTRB(20, 4, 20, 20), children: _body(context, w, b))),
             bottomNavigationBar: BottomAction(
               child: FilledButton(onPressed: () => open(context, AffordScreen(data: data, budgetId: id)), child: const Text('Can I afford it?')),
             ),
