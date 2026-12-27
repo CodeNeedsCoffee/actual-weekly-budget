@@ -4,7 +4,7 @@
 name: actual-version
 on:
   schedule:
-    - cron: "17 3,9,15,21 * * *" # often enough to be ready before the home server's nightly update
+    - cron: "17 22 * * *" # once a day, before the server's nightly image check (00:00 UTC) and update (07:00 UTC)
   workflow_dispatch:
 
 permissions:

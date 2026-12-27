@@ -23,7 +23,7 @@ The bridge runs as a container on the home server and a Cloudflare tunnel (`clou
 The image comes from `ghcr.io/codeneedscoffee/actual-weekly-budget-bridge`, built by GitHub Actions on every change to `bridge/`. If the first pull is refused, make the package public in GitHub's package settings (the image holds no secrets), or `docker login ghcr.io`. To build on the server instead, run `docker compose build`.
 
 ### Version match
-The Actual client inside the bridge must be the same version as the Actual server (`@actual-app/api` in `bridge/package.json`). The `actual-version` workflow looks for a new Actual release four times a day, tests the bridge with it (`bridge/tools/live-check.mjs` runs against a real throwaway server), commits the version and publishes the image. If a check fails nothing changes and GitHub emails about the failed run.
+The Actual client inside the bridge must be the same version as the Actual server (`@actual-app/api` in `bridge/package.json`). The `actual-version` workflow looks for a new Actual release once a day (22:17 UTC, so an automatic image updater can pick it up overnight), tests the bridge with it (`bridge/tools/live-check.mjs` runs against a real throwaway server), commits the version and publishes the image. If a check fails nothing changes and GitHub emails about the failed run.
 
 ### A second person
 Give each person their own token, so one can be replaced without the other and changes carry a name. In `bridge.env` set `BRIDGE_NAME`, `BRIDGE_TOKEN_2` (`openssl rand -hex 24`) and `BRIDGE_NAME_2` (up to `_5`), then `docker compose up -d`. On their phone, connect with the same address, their token, and their own Cloudflare Access service token if you use Access.
