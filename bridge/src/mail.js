@@ -3,7 +3,23 @@ import { readStatement } from './statements.js';
 
 // Looks for statements in one mail folder. The folder is opened read-only: nothing is marked, moved or deleted, and
 // only messages from the senders in the statement rules are downloaded.
-async function fetchFrom(cfg, senders, since) {
+const LIMIT = 1024 * 1024;
+
+/** Part numbers of the emails attached to an email. */
+export function attachedEmails(node) {
+  if (!node) return [];
+  const name = node.dispositionParameters?.filename ?? node.parameters?.name ?? '';
+  if (node.part && (node.type === 'message/rfc822' || /\.eml$/i.test(name))) return [node.part];
+  return (node.childNodes ?? []).flatMap(attachedEmails);
+}
+
+async function readAll(stream) {
+  const chunks = [];
+  for await (const c of stream) chunks.push(c);
+  return Buffer.concat(chunks);
+}
+
+export async function fetchFrom(cfg, senders, since) {
   const client = new ImapFlow({
     host: cfg.host,
     port: cfg.port,
@@ -21,10 +37,20 @@ async function fetchFrom(cfg, senders, since) {
   try {
     await client.mailboxOpen(cfg.folder, { readOnly: true });
     const out = [];
+    for (const from of cfg.forwarders ?? []) {
+      const ids = (await client.search({ from, since }, { uid: true })) || [];
+      for (const uid of ids.slice(-20)) {
+        const m = await client.fetchOne(String(uid), { bodyStructure: true }, { uid: true });
+        for (const part of attachedEmails(m?.bodyStructure).slice(0, 60)) {
+          const { content } = await client.download(String(uid), part, { uid: true, maxBytes: LIMIT });
+          if (content) out.push(await readAll(content));
+        }
+      }
+    }
     for (const from of senders) {
       const ids = (await client.search({ from, since }, { uid: true })) || [];
       for (const uid of ids.slice(-6)) {
-        const m = await client.fetchOne(String(uid), { source: { maxLength: 1024 * 1024 } }, { uid: true });
+        const m = await client.fetchOne(String(uid), { source: { maxLength: LIMIT } }, { uid: true });
         if (m?.source) out.push(m.source);
       }
     }
@@ -42,7 +68,7 @@ export function createMail({ cfg, rules, statements, fetch = fetchFrom, now = Da
     try {
       const sources = await fetch(cfg, rules.map((r) => r.from), new Date(now() - 60 * 86400000));
       for (const s of sources) {
-        const got = await readStatement(s, rules);
+        const got = await readStatement(s, rules).catch(() => ({ error: 'it could not be read' }));
         if (!got.error) statements.add(got);
         else log(`a statement email was not used: ${got.error}`);
       }

@@ -30,7 +30,26 @@ services:
       - no-new-privileges:true
     pids_limit: 200
     mem_limit: 768m
-    networks: [internal]
+    networks: [internal, mail]
+
+  # Optional: reads emailed statements from a Proton mailbox (paid plan). See docs/DEPLOY.md for the one-time login.
+  proton-bridge:
+    profiles: [mail]
+    build: ./mail-bridge
+    image: weekly-grind-proton-bridge
+    container_name: weekly-grind-proton-bridge
+    restart: unless-stopped
+    volumes:
+      - proton-data:/home/bridge # the Proton session and its encrypted copy of the mailbox: treat it like a password
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 200
+    mem_limit: 1g
+    networks: [mail] # no published ports: only the bridge can reach it
 
   cloudflared:
     profiles: [tunnel]
@@ -52,6 +71,8 @@ services:
 
 networks:
   internal:
+  mail:
 
 volumes:
+  proton-data:
   bridge-data:

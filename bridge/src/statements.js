@@ -97,7 +97,7 @@ export function createStatements(path) {
     list: () => list,
     add(s) {
       const { from, due, total, lines } = s;
-      list = [{ from, due, total, lines }, ...list.filter((x) => x.from !== from || x.due !== due)].sort((a, b) => (a.due < b.due ? 1 : -1)).slice(0, 24);
+      list = [{ from, due, total, lines }, ...list.filter((x) => x.from !== from || x.due !== due)].sort((a, b) => (a.due < b.due ? 1 : -1)).slice(0, 60);
       if (path) {
         writeFileSync(`${path}.tmp`, JSON.stringify(list), { mode: 0o600 });
         renameSync(`${path}.tmp`, path);

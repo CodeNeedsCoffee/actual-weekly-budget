@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { cents, createStatements, parseStatement, readStatement, statementSplit } from '../src/statements.js';
-import { createMail } from '../src/mail.js';
+import { attachedEmails, createMail } from '../src/mail.js';
 import { buildApp } from '../src/app.js';
 
 const rules = [{ from: 'billing.example.com', lines: { Trash: 'Trash', Water: 'Water', Sewer: 'Water' }, other: 'Rent' }];
@@ -77,4 +77,11 @@ test('an email file can be handed in, and Sort offers the split', async () => {
   assert.deepEqual([await post({}), await post({ eml: 'x' }), await post({ eml: eml(good) })], [400, 400, 200]);
   const inbox = (await app.inject({ method: 'GET', url: '/transactions/uncategorized', headers })).json();
   assert.equal(inbox.transactions[0].splitSuggestion.parts.length, 3);
+});
+
+test('attached emails are found, however they were attached', () => {
+  const part = (part, type, filename) => ({ part, type, dispositionParameters: { filename } });
+  const mail = { type: 'multipart/mixed', childNodes: [part('1', 'text/plain'), { ...part('2', 'message/rfc822', 'a.eml'), childNodes: [part('2.1', 'message/rfc822')] }, part('3', 'application/octet-stream', 'B.EML'), part('4', 'image/png', 'x.png')] };
+  assert.deepEqual(attachedEmails(mail), ['2', '3']);
+  assert.deepEqual(attachedEmails(undefined), []);
 });
