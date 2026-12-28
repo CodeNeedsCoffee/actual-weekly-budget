@@ -16,6 +16,8 @@ The bridge runs as a container on the home server and a Cloudflare tunnel (`clou
    - `ACTUAL_PASSWORD`, `ACTUAL_BUDGET_ID`: the Actual server password and the budget's sync id (Settings > Advanced).
    - `TZ`: your time zone, such as `America/New_York`. Without it the container runs on UTC and "today" changes in the evening.
    - `SPLIT_RULES_FILE=/config/split-rules.json`, `FORECAST_CONFIG_FILE=/config/forecast-config.json` (optional).
+   - `STATEMENT_RULES_FILE=/config/statement-rules.json` (optional): emailed bills that split one payment, see `bridge/statement-rules.example.json`.
+   - `MAIL_HOST`, `MAIL_PORT` (1143), `MAIL_USER`, `MAIL_PASSWORD`, `MAIL_FOLDER` (optional): an IMAP mailbox to read those emails from. STARTTLS is required. `MAIL_SELF_SIGNED=1` accepts a self-signed certificate; use it only for a mail bridge on the same private Docker network.
 3. Only for the bundled tunnel: create `cloudflared.env` containing `TUNNEL_TOKEN=<the tunnel token>`.
 4. Put `split-rules.json` and `forecast-config.json` in a `config/` folder next to the compose file (examples in `bridge/`). They hold personal estimates, so they stay on the server.
 5. `docker compose up -d` (add `--profile tunnel` for the bundled tunnel). Check `docker compose ps` (the bridge should become `healthy`) and, from any machine, `curl https://<your hostname>/health`. With the Access policy on you will be turned away, which is correct; test through the app.

@@ -34,6 +34,11 @@ export function loadConfig(env = process.env) {
     workDir: env.WORK_DIR || join(tmpdir(), 'actual-copy'),
     splitRulesFile: env.SPLIT_RULES_FILE ?? '',
     forecastConfigFile: env.FORECAST_CONFIG_FILE ?? '',
+    statementRulesFile: env.STATEMENT_RULES_FILE ?? '',
+    // Optional mailbox with statements (see docs/DEPLOY.md). MAIL_SELF_SIGNED=1 is only for a mail bridge on the same machine.
+    mail: env.MAIL_HOST
+      ? { host: env.MAIL_HOST, port: Number(env.MAIL_PORT || 1143), user: need('MAIL_USER'), password: need('MAIL_PASSWORD'), folder: need('MAIL_FOLDER'), selfSigned: env.MAIL_SELF_SIGNED === '1' }
+      : null,
     clientIpHeader: (env.CLIENT_IP_HEADER ?? '').toLowerCase(),
   };
 }

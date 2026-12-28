@@ -9,6 +9,14 @@ Everything runs locally against a throwaway copy of a budget; no real server or 
 5. **Headless emulator notes:** `-no-window -gpu swangle_indirect` boots; start the app with `adb shell am start -n dev.weeklybudget.weekly_budget/.MainActivity --ez enable-software-rendering true --ez enable-impeller false` or the emulator crashes when Flutter renders. Stop the Gradle daemon (`android/gradlew --stop`) after building to free RAM.
 6. **Release builds:** plain-HTTP bridge addresses need a network security config before a release APK (M8).
 
+## Emailed statements
+Some payments cover several budgets (rent with water and trash in it). The emailed statement says how the total is made up, and Sort offers that split.
+- `STATEMENT_RULES_FILE` is a list of `{ from, lines, other }`: the sender's domain, statement line -> category name, and the category for every other line.
+- A statement is used only if the sender's domain is in the rules and its lines make up its total to the cent. The sender address can be forged, so a statement never changes anything by itself: it only offers a split for an unsorted payment of exactly that total, within ten days of the due date.
+- `GET /statements` lists them with the mailbox state. `POST /statements { eml }` takes a saved email. Only the sender's domain, due date, total and lines are kept (`statements.json`, last 24).
+- With `MAIL_*` set the bridge reads one folder every 6 hours, read-only, asking only for mail from those senders in the last 60 days.
+- A payment that a rule in Actual already files never reaches Sort, so the payee must not be in such a rule.
+
 ## Forecast and payoff configuration
 Set `FORECAST_CONFIG_FILE` to a JSON file (kept out of git; see `bridge/forecast-config.example.json`):
 - `checking`, `savings`, `payoffCard`: case-insensitive substrings of the account names.

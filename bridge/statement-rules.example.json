@@ -1,0 +1,7 @@
+[
+  {
+    "from": "billing.example.com",
+    "lines": { "trash": "Trash", "water": "Water", "sewer": "Water" },
+    "other": "Rent"
+  }
+]

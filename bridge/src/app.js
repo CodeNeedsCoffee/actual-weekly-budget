@@ -2,6 +2,8 @@ import Fastify from 'fastify';
 import { weeklyPosition, weekInMonth, dayBefore } from './weekly.js';
 import { affordCheck } from './afford.js';
 import { suggestCategory } from './suggest.js';
+import { readStatement, statementSplit, createStatements } from './statements.js';
+import { createMail } from './mail.js';
 import { splitActions, checkAmounts } from './splits.js';
 import { splitSuggestionFor } from './split_rules.js';
 import { forecast, payoffAdvice } from './forecast.js';
@@ -21,7 +23,7 @@ import { createBankSync } from './bank_sync.js';
 // `actual` is an adapter around @actual-app/api so routes can be tested with a fake.
 // clientIpHeader: a header the proxy in front sets to the real client address (Cloudflare: cf-connecting-ip).
 // Only set it when the bridge is reachable through that proxy alone, otherwise callers could forge it.
-export function buildApp({ token, people = [{ id: 'person_1', name: '', token }], actual, splitRules = [], forecastConfig = {}, balancingLog = null, moveNote = null, household = createHousehold(), bankSync = createBankSync({ actual }), logger = false, clientIpHeader = '', guard = createGuard() }) {
+export function buildApp({ token, people = [{ id: 'person_1', name: '', token }], actual, splitRules = [], forecastConfig = {}, statementRules = [], statements = createStatements(), mail = createMail({ rules: [], statements }), balancingLog = null, moveNote = null, household = createHousehold(), bankSync = createBankSync({ actual }), logger = false, clientIpHeader = '', guard = createGuard() }) {
   const fcfg = { checking: 'checking', savings: 'saving', payoffCard: '', buffer: 100000, variablePerDay: 0, items: [], ...forecastConfig };
   const app = Fastify({
     logger: logger && { redact: ['req.headers.authorization'] },
@@ -513,7 +515,7 @@ export function buildApp({ token, people = [{ id: 'person_1', name: '', token }]
         return {
           ...t,
           transfer: transfers.get(t.id) ?? null, // the other side, when it looks like money moved between accounts
-          splitSuggestion: t.amount < 0 ? splitSuggestionFor(t.payee, splitRules, cats) : null,
+          splitSuggestion: t.amount < 0 ? statementSplit(t, statements.list(), statementRules, cats) ?? splitSuggestionFor(t.payee, splitRules, cats) : null,
           suggestion: name
             ? {
                 categoryId: s.categoryId,
@@ -576,6 +578,18 @@ export function buildApp({ token, people = [{ id: 'person_1', name: '', token }]
     if (res.error === 'not found') return reply.code(404).send(res);
     if (res.error) return reply.code(409).send(res);
     return { ok: true };
+  });
+
+  // Emailed bills that say how one payment is made up. Reading the mailbox is optional; an email saved as a file can be
+  // handed in as { eml } instead.
+  app.get('/statements', async () => ({ statements: statements.list(), mail: mail.status() }));
+  write('/statements', async (req, reply) => {
+    const { eml } = req.body ?? {};
+    if (typeof eml !== 'string' || !eml) return reply.code(400).send({ error: 'eml required' });
+    const got = await readStatement(eml, statementRules);
+    if (got.error) return reply.code(400).send(got);
+    statements.add(got);
+    return { ok: true, due: got.due, total: got.total, lines: got.lines };
   });
 
   // Money that came in during the last 90 days and where it went.

@@ -37,3 +37,6 @@ split-rules*.json
 !split-rules.example.json
 forecast-config*.json
 !forecast-config.example.json
+statement-rules*.json
+!statement-rules.example.json
+*.eml
