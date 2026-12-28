@@ -22,9 +22,24 @@ How it works: the 14-day forecast uses worst-case amounts for "approximately" an
 - Every route that changes the budget runs through one queue (`src/turns.js`), so a plan is always checked against what the change before it left.
 - Sorting never overwrites: a purchase that is already in another category or split answers 409 with `now`, the category it is in.
 - `POST /forecast/moved { amount }` (or `null`) shares "I moved it"; `/forecast` returns it as `moved`.
-- `node bridge/tools/live-check.mjs <folder with @actual-app/sync-server installed>` tries all of this, split and undo, and a dropped connection at startup, against a real server with made-up data.
+- `node bridge/tools/live-check.mjs <folder with @actual-app/sync-server installed>` tries all of this, split, transfers, the wrap-up and undo, and a dropped connection at startup, against a real server with made-up data.
+
+## The weekly numbers
+`GET /weekly` returns every budget in Actual's own order, with its `group`. The math is in `src/weekly.js`:
+- `usual` is the budget's share of the month for the days of this week (a week is cut where the month ends).
+- `carry` is all of what earlier weeks left (+) or went over by (-). Nothing is spread out: $45 over means the next week starts $45 lower. `allowance = usual + carry`.
+- At the end of a month the carry goes into the next one, but never more than Actual rolled over itself, so what the monthly tidy-up settles is settled here too.
+- The weekly budgets begin with the first full month after the bridge first ran (`since` in `household.json`). What was over or saved before that is `older` and stays out of the week.
+- `pace` is `weekly` or `monthly`. Bills, subscriptions and savings start out monthly, guessed from their names (`src/household.js`): only what is left this month counts and they take no part in the wrap-up. `POST /budgets/:id/pace { pace }` changes it for everyone.
+
+## Weekly wrap-up
+- `GET /wrap` says what last week's budgets went over by (`over`), what others had `left`, a `suggested` set of moves (largest first, never Savings), how many of that week's purchases are `unsorted`, and the `decision` if someone already made one.
+- `POST /wrap/apply { to, moves: [{ fromId, toId, amount }] }` moves budget in the month that week was in. Any part of an amount can be covered, from several budgets; the rest is carried over as usual. More than a budget had left, or than another was over by, answers 409.
+- `POST /wrap/leave { to }` records that everything is carried over as it is; with `again: true` the question comes back.
+- It is logged like the other changes. `POST /balancing/revert` passes the amounts back instead of restoring the old ones, so it stays right when the budgets changed since.
 
 ## Sorting purchases
+- An inbox entry has `transfer` (the other side) when another account has the same amount the other way within a week. `POST /transactions/:id/transfer { otherId }` links the two; `{ accountId }` lets Actual make a side that has not shown up. What it replaced is kept in `household.json` for the undo, `POST /transactions/:id/uncategorize { transfer: true }`.
 - `GET /transactions/uncategorized` lists them with suggestions, plus `frequent`: category ids by use over the last year.
 - `POST /transactions/:id/category { categoryId }` and `POST /transactions/:id/split { parts }` save one.
 - `POST /transactions/:id/uncategorize` undoes either: send what was saved, `{ categoryId }` or `{ split: true }`. If the transaction was changed since, it is left alone (409). Un-splitting uses the client's internal batch update, because deleting the parts one by one leaves a half-split transaction without its payee; check it again when the client version changes.

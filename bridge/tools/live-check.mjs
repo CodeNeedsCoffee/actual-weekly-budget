@@ -1,5 +1,5 @@
 // Runs the real bridge against a real, throwaway Actual server with made-up data, for what the unit tests cannot
-// see: whether the pinned Actual client still works, including the two calls that are not public API (split and undo).
+// see: whether the pinned Actual client still works, including the calls that are not public API (split, transfer and undo).
 // Needs @actual-app/sync-server installed somewhere:  node tools/live-check.mjs <folder with its node_modules>
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
@@ -77,6 +77,17 @@ try {
   const today = new Date().toLocaleDateString('en-CA');
   await api.setBudgetAmount(today.slice(0, 7), food, 40000);
   await api.addTransactions(account, [{ date: today, amount: -8241, payee_name: 'Shop', imported_payee: 'SHOP' }]);
+  // A card payment as the bank reports it, twice; one whose other side never came; and last week's spending.
+  const card = await api.createAccount({ name: 'Card' }, 0);
+  await api.addTransactions(account, [
+    { date: today, amount: -6400, payee_name: 'Card payment', imported_payee: 'CARD PAYMENT' },
+    { date: today, amount: -5000, payee_name: 'To the card', imported_payee: 'TO THE CARD' },
+  ]);
+  await api.addTransactions(card, [{ date: today, amount: 6400, payee_name: 'Payment', imported_payee: 'PAYMENT' }]);
+  const sunday = new Date(Date.parse(today) - new Date(today).getUTCDay() * 86400000);
+  const lastWeek = new Date(sunday - 86400000).toISOString().slice(0, 10);
+  const wrapable = lastWeek.slice(0, 7) === today.slice(0, 7); // the week before is in this month
+  if (wrapable) await api.addTransactions(account, [{ date: lastWeek, amount: -4500, payee_name: 'Shop', category: home }]);
   await api.sync();
   const budgetId = (await api.getBudgets()).find((b) => b.groupId).groupId;
   await api.shutdown();
@@ -120,6 +131,36 @@ try {
   assert.equal((await inbox('Ann')).length, before.length - 1);
   assert.equal((await call('Ben', 'POST', `${at}/uncategorize`, { split: true })).status, 200);
   assert.deepEqual(await inbox('Ann'), before);
+
+  // Transfers: link the two sides and undo it, then let Actual make a missing side and undo that.
+  const out = before.find((t) => t.amount === -6400), into = before.find((t) => t.amount === 6400), alone = before.find((t) => t.amount === -5000);
+  assert.equal(out.transfer.id, into.id);
+  assert.equal(into.transfer.id, out.id);
+  const linked = await Promise.all([call('Ann', 'POST', `/transactions/${out.id}/transfer`, { otherId: into.id }), call('Ben', 'POST', `/transactions/${into.id}/category`, { categoryId: food })]);
+  assert.deepEqual(linked.map((r) => r.status), [200, 409]);
+  assert.equal((await inbox('Ann')).length, before.length - 2);
+  assert.equal((await call('Ben', 'POST', `/transactions/${out.id}/uncategorize`, { transfer: true })).status, 200);
+  assert.deepEqual(await inbox('Ann'), before);
+  const cardId = (await call('Ann', 'GET', '/transactions/uncategorized')).body.accounts.find((a) => a.name === 'Card').id;
+  assert.equal((await call('Ann', 'POST', `/transactions/${alone.id}/transfer`, { accountId: cardId })).status, 200);
+  assert.equal((await inbox('Ann')).length, before.length - 1);
+  assert.equal((await call('Ann', 'POST', `/transactions/${alone.id}/uncategorize`, { transfer: true })).status, 200);
+  assert.deepEqual(await inbox('Ann'), before);
+
+  // The weekly wrap-up: cover part of it, and take it back.
+  if (wrapable) {
+    const week = async () => Object.fromEntries((await call('Ann', 'GET', '/weekly')).body.categories.map((c) => [c.id, c]));
+    const start = await week();
+    const wrap = (await call('Ann', 'GET', '/wrap')).body;
+    assert.equal(wrap.over.find((o) => o.id === home).amount, 4500);
+    const applied = await call('Ann', 'POST', '/wrap/apply', { to: wrap.to, moves: [{ fromId: food, toId: home, amount: 1500 }] });
+    assert.equal(applied.status, 200);
+    const part = await week();
+    assert.deepEqual([part[home].carry, part[food].carry], [-3000, start[food].carry - 1500]);
+    assert.deepEqual([part[home].usual, part[food].usual], [start[home].usual, start[food].usual]);
+    assert.equal((await call('Ben', 'POST', '/balancing/revert', { id: applied.body.logId })).status, 200);
+    assert.deepEqual(await week(), start);
+  } else console.log('the weekly wrap-up was not tried: last week was in another month');
 
   // A connection dropped while the budget is opening must not take the bridge down.
   first.kill();

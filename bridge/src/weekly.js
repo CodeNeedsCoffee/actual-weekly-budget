@@ -38,30 +38,65 @@ export function monthBounds(date) {
   return { start: iso(first), end: iso(last) };
 }
 
-const daysBetween = (a, b) => Math.round((parse(b) - parse(a)) / DAY) + 1; // inclusive
+export const dayBefore = (date) => iso(parse(date) - DAY);
+
+/** The part of the week around `date` that lies in its month: each month has its own budget, so a week is cut there. */
+export function weekInMonth(date) {
+  const week = weekBounds(date);
+  const month = monthBounds(date);
+  return { from: week.start > month.start ? week.start : month.start, to: week.end < month.end ? week.end : month.end };
+}
+
+// The share of a month's budget that belongs to its days up to and including `date`. Taking differences of this
+// (instead of rounding each week) makes the weeks add up to the month exactly.
+function shareUntil(budget, date) {
+  const days = Number(monthBounds(date).end.slice(8));
+  return Math.round((budget * Number(date.slice(8))) / days);
+}
+
+const between = (x, a, b) => Math.min(Math.max(x, Math.min(a, b)), Math.max(a, b)) + 0; // + 0: no negative zero
 
 /**
- * @param {object} p
- * @param {string} p.today          YYYY-MM-DD
- * @param {number} p.balance        category balance today (cents), carryover included
- * @param {number} p.spentThisWeek  spent so far in this week within this month (cents, positive)
+ * Where a budget stands this week. All amounts are cents; `spent`, `before` and `thisWeek` are signed as in
+ * Actual (spending is negative).
+ *
+ * A week starts from the budget's usual share of the month. What earlier weeks left or went over by is carried
+ * in full into the next one, unless a weekly wrap-up settled it (`moved`: what those added to this month's budget).
+ *
+ * `earlier` lists the finished months since the weekly budgets began, oldest first. What they left over is carried
+ * too, but never more than what Actual itself rolled into the next month: that is how money moved by the monthly
+ * tidy-up counts. Whatever is older than that is returned as `older` and stays out of the week.
+ *
+ * @param {'weekly'|'monthly'} pace  monthly: a bill or savings, where only the month's money matters
  */
-export function weeklyPosition({ today, balance, spentThisWeek }) {
-  const week = weekBounds(today);
+export function weeklyPosition({ today, budgeted, balance, spent, before, thisWeek, moved = 0, earlier = [], pace = 'weekly' }) {
+  const week = weekInMonth(today);
   const month = monthBounds(today);
-  const from = week.start > month.start ? week.start : month.start;
-  const to = week.end < month.end ? week.end : month.end;
-  const weekDays = daysBetween(from, to);
-  const daysFromWeekStart = daysBetween(from, month.end);
-  const balanceAtWeekStart = balance + spentThisWeek;
-  const allowance =
-    balanceAtWeekStart > 0 ? Math.round((balanceAtWeekStart * weekDays) / daysFromWeekStart) : 0;
+  const rolledIn = balance - budgeted - spent;
+  let carried = 0;
+  earlier.forEach((m, i) => {
+    const intoNext = i + 1 < earlier.length ? earlier[i + 1].rolledIn : rolledIn;
+    carried = between(carried + m.budgeted + m.spent, intoNext, 0);
+  });
+  const older = rolledIn - carried;
+  const usualMonth = budgeted - moved;
+  const untilWeek = week.from === month.start ? 0 : shareUntil(usualMonth, dayBefore(week.from));
+  const usual = shareUntil(usualMonth, week.to) - untilWeek;
+  const carry = carried + untilWeek + moved + before;
+  // Overspending from before the weekly budgets began does not block this month; money saved up does help it.
+  const monthRemaining = older < 0 ? balance - older : balance;
+  const remainingThisWeek = pace === 'monthly' ? monthRemaining : usual + carry + thisWeek;
+  const spentThisWeek = Math.max(0, -thisWeek);
   return {
     week,
-    allowance,
+    pace,
+    usual: pace === 'monthly' ? 0 : usual,
+    carry: pace === 'monthly' ? 0 : carry,
+    allowance: remainingThisWeek + spentThisWeek,
     spentThisWeek,
-    remainingThisWeek: allowance - spentThisWeek,
-    monthRemaining: balance,
-    overspent: balance < 0 ? -balance : 0,
+    remainingThisWeek,
+    monthRemaining,
+    overspent: monthRemaining < 0 ? -monthRemaining : 0,
+    older,
   };
 }

@@ -42,7 +42,11 @@ const fake = {
   ],
   setBudget: async (month, id, cents) => { (fake.budgetWrites ??= []).push([month, id, cents]); },
   setCategory: async (id, categoryId) => (id === 'taken' ? { error: 'already sorted', categoryId: 'c1' } : (fake.last = [id, categoryId], { ok: true })),
-  categories: async () => [{ id: 'c1', name: 'Groceries', group: 'Food', balance: 8000, spentThisWeek: 1000 }],
+  // Nov 22 to 28 is $70 of a $300 month; $210 went before it.
+  categories: async () => [{ id: 'c1', name: 'Groceries', group: 'Food', budgeted: 30000, balance: 8000, spent: -22000, before: -21000, thisWeek: -1000, earlier: [] }],
+  accounts: async () => [{ id: 'chk', name: 'Checking' }, { id: 'sav', name: 'Savings' }],
+  linkTransfer: async (id, other) => (id === 'taken' ? { error: 'already sorted', categoryId: null } : other.otherId === 'odd' ? { error: 'does not match' } : (fake.linked = [id, other], { ok: true, undo: { otherId: other.otherId, payee: 'p' } })),
+  unlinkTransfer: async (id, undo) => (undo ? (fake.unlinked = [id, undo], { ok: true }) : { error: 'changed since' }),
 };
 const app = () => buildApp({ token: 'tok1', actual: fake });
 
@@ -441,4 +445,24 @@ test('nothing is applied or undone when the latest numbers cannot be fetched fir
     assert.equal((await b.post(url, body)).statusCode, 500, url);
   }
   assert.deepEqual(b.budgets['2026-10'], { spare: 10000, over: 0, sav: 0 });
+});
+
+test('the inbox points out transfers, and linking one can be undone', async () => {
+  const uncategorized = async () => [
+    { id: 't1', date: '2026-11-20', amount: -4200, payee: 'Card payment', accountId: 'chk', account: 'Checking' },
+    { id: 't2', date: '2026-11-18', amount: 4200, payee: 'Payment', accountId: 'sav', account: 'Savings' },
+  ];
+  const a = buildApp({ token: 'tok1', actual: { ...fake, uncategorized } });
+  const inbox = (await a.inject({ method: 'GET', url: '/transactions/uncategorized', headers: auth })).json();
+  assert.deepEqual(inbox.transactions.map((t) => t.transfer.id), ['t2', 't1']);
+  assert.equal(inbox.accounts.length, 2);
+  const post = (id, path, body) => a.inject({ method: 'POST', url: `/transactions/${id}/${path}`, headers: auth, payload: body });
+  assert.equal((await post('t1', 'transfer', { otherId: 't2' })).statusCode, 200);
+  assert.deepEqual(fake.linked, ['t1', { otherId: 't2' }]);
+  assert.equal((await post('t1', 'uncategorize', { transfer: true })).statusCode, 200);
+  assert.deepEqual(fake.unlinked, ['t1', { otherId: 't2', payee: 'p' }]);
+  assert.equal((await post('t1', 'uncategorize', { transfer: true })).statusCode, 409);
+  assert.equal((await post('t1', 'transfer', { otherId: 'odd' })).statusCode, 400);
+  assert.equal((await post('t1', 'transfer', { otherId: 't2', accountId: 'sav' })).statusCode, 400);
+  assert.equal((await post('taken', 'transfer', { otherId: 't2' })).json().now, 'Transfers');
 });

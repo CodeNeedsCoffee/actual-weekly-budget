@@ -1,5 +1,5 @@
 import Fastify from 'fastify';
-import { weeklyPosition } from './weekly.js';
+import { weeklyPosition, weekInMonth, dayBefore } from './weekly.js';
 import { affordCheck } from './afford.js';
 import { suggestCategory } from './suggest.js';
 import { splitActions } from './splits.js';
@@ -12,13 +12,16 @@ import { planSweep } from './sweep.js';
 import { recoverySummary } from './recovery.js';
 import { createGuard, securityHeaders } from './security.js';
 import { whoHas } from './people.js';
+import { createHousehold } from './household.js';
+import { matchTransfers } from './transfers.js';
+import { wrapUp, netMoves } from './wrap.js';
 import { createTurns } from './turns.js';
 import { createBankSync } from './bank_sync.js';
 
 // `actual` is an adapter around @actual-app/api so routes can be tested with a fake.
 // clientIpHeader: a header the proxy in front sets to the real client address (Cloudflare: cf-connecting-ip).
 // Only set it when the bridge is reachable through that proxy alone, otherwise callers could forge it.
-export function buildApp({ token, people = [{ id: 'person_1', name: '', token }], actual, splitRules = [], forecastConfig = {}, balancingLog = null, moveNote = null, bankSync = createBankSync({ actual }), logger = false, clientIpHeader = '', guard = createGuard() }) {
+export function buildApp({ token, people = [{ id: 'person_1', name: '', token }], actual, splitRules = [], forecastConfig = {}, balancingLog = null, moveNote = null, household = createHousehold(), bankSync = createBankSync({ actual }), logger = false, clientIpHeader = '', guard = createGuard() }) {
   const fcfg = { checking: 'checking', savings: 'saving', payoffCard: '', buffer: 100000, variablePerDay: 0, items: [], ...forecastConfig };
   const app = Fastify({
     logger: logger && { redact: ['req.headers.authorization'] },
@@ -68,21 +71,42 @@ export function buildApp({ token, people = [{ id: 'person_1', name: '', token }]
 
   const dateOk = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d ?? '');
 
-  // Per-category weekly position. `actual.categories(today)` returns
-  // [{ id, name, group, balance, spentThisWeek }] in cents.
+  /** What the weekly wrap-ups of a month added to (or took from) each budget. */
+  function movedIn(month) {
+    const moved = new Map();
+    for (const e of balancingLog?.entries() ?? []) {
+      if (e.kind !== 'wrap') continue;
+      for (const c of e.cells) if (c.month === month) moved.set(c.categoryId, (moved.get(c.categoryId) ?? 0) + c.to - c.from);
+    }
+    return moved;
+  }
+
+  async function positions(today) {
+    const cats = await actual.categories(today, household.since(actual.today()));
+    const moved = movedIn(today.slice(0, 7));
+    return cats.map((c) => ({
+      id: c.id,
+      name: c.name,
+      group: c.group,
+      ...weeklyPosition({ ...c, today, moved: moved.get(c.id) ?? 0, pace: household.pace(c) }),
+    }));
+  }
+
+  // Per-category weekly position, in the order of the budget. See weekly.js for what the numbers mean.
   app.get('/weekly', async (req, reply) => {
     const today = req.query.date ?? actual.today();
     if (!dateOk(today)) return reply.code(400).send({ error: 'date must be YYYY-MM-DD' });
-    const cats = await actual.categories(today);
-    return {
-      date: today,
-      categories: cats.map((c) => ({
-        id: c.id,
-        name: c.name,
-        group: c.group,
-        ...weeklyPosition({ today, balance: c.balance, spentThisWeek: c.spentThisWeek }),
-      })),
-    };
+    return { date: today, categories: await positions(today) };
+  });
+
+  // Whether a budget is counted by the week or, like a bill, by the month.
+  write('/budgets/:id/pace', async (req, reply) => {
+    const pace = req.body?.pace;
+    if (pace !== 'weekly' && pace !== 'monthly') return reply.code(400).send({ error: 'pace must be weekly or monthly' });
+    const cats = await (actual.knownCategories ?? actual.listCategories)();
+    if (!cats.some((c) => c.id === req.params.id)) return reply.code(404).send({ error: 'unknown category' });
+    household.setPace(req.params.id, pace);
+    return { ok: true };
   });
 
   app.post('/afford', async (req, reply) => {
@@ -91,10 +115,68 @@ export function buildApp({ token, people = [{ id: 'person_1', name: '', token }]
     if (!Number.isInteger(amount) || amount <= 0 || !categoryId || !dateOk(today)) {
       return reply.code(400).send({ error: 'amount (cents), categoryId and optional date required' });
     }
-    const cat = (await actual.categories(today)).find((c) => c.id === categoryId);
-    if (!cat) return reply.code(404).send({ error: 'unknown category' });
-    const position = weeklyPosition({ today, balance: cat.balance, spentThisWeek: cat.spentThisWeek });
-    return { category: cat.name, ...affordCheck({ amount, position }) };
+    const position = (await positions(today)).find((c) => c.id === categoryId);
+    if (!position) return reply.code(404).send({ error: 'unknown category' });
+    return { category: position.name, ...affordCheck({ amount, position }) };
+  });
+
+  // ---- Weekly wrap-up: cover what last week went over by with what other budgets had left ----
+  // The changes go into the month last week was in, so a week that ends a month settles that month.
+  async function buildWrap() {
+    const today = actual.today();
+    const last = weekInMonth(dayBefore(weekInMonth(today).from));
+    // The weekly budgets start fresh, so nothing is handed on from the month before them.
+    if (last.to.slice(0, 7) !== today.slice(0, 7) && last.to.slice(0, 7) < household.since(today)) return { ...last, over: [], left: [], suggested: [] };
+    // What Savings has now says nothing about the month before, so it is only offered within the month.
+    const savings = last.to.slice(0, 7) === today.slice(0, 7) ? (fcfg.savingsCategory ?? 'Savings') : '';
+    return { ...last, ...wrapUp(await positions(today), { savings }) };
+  }
+  function wrapDecision(to) {
+    const entry = balancingLog.entries().filter((e) => e.kind === 'wrap' && e.week === to).at(-1);
+    if (entry) return { how: 'moved', logId: entry.id, total: entry.moved, at: entry.at, by: entry.by };
+    const left = household.leftAlone();
+    return left?.to === to ? { how: 'left', at: left.at, by: left.by } : null;
+  }
+
+  app.get('/wrap', async (req, reply) => {
+    if (!balancingLog) return reply.code(501).send({ error: 'balancing is not enabled' });
+    const [wrap, inbox] = await Promise.all([buildWrap(), actual.uncategorized()]);
+    return {
+      ...wrap,
+      unsorted: inbox.filter((t) => t.date >= wrap.from && t.date <= wrap.to).length,
+      decision: wrapDecision(wrap.to),
+    };
+  });
+
+  // Body: { to, moves: [{ fromId, toId, amount }] }. `to` is the last day of the week that was looked at.
+  write('/wrap/apply', async (req, reply) => {
+    if (!balancingLog) return reply.code(501).send({ error: 'balancing is not enabled' });
+    const { to, moves } = req.body ?? {};
+    if (!dateOk(to) || !Array.isArray(moves) || moves.length === 0) return reply.code(400).send({ error: 'to and moves required' });
+    await actual.refresh?.();
+    const wrap = await buildWrap();
+    const net = wrap.to === to ? netMoves(wrap, moves) : null;
+    if (!net) return reply.code(409).send({ error: 'the budgets changed since' });
+    const month = to.slice(0, 7);
+    const [now] = await actual.balancingMonths([month], incomeOpts);
+    const budgets = new Map(now.cats.map((c) => [c.id, c]));
+    const cells = net.map(({ id, change }) => {
+      const c = budgets.get(id);
+      return { month, categoryId: id, name: c.name, from: c.budgeted, to: c.budgeted + change };
+    });
+    const total = moves.reduce((s, m) => s + m.amount, 0);
+    const entry = { id: `wrap-${Date.now()}`, at: new Date().toISOString(), by: req.person.name, kind: 'wrap', week: to, used: {}, moved: total, cells };
+    const failed = await applyEntry(entry);
+    if (failed) return reply.code(500).send(failed);
+    return { ok: true, applied: cells.length, total, logId: entry.id };
+  });
+
+  // Carry last week's differences over as they are ({ to }), or ask again after all ({ to, again: true }).
+  write('/wrap/leave', async (req, reply) => {
+    const { to, again } = req.body ?? {};
+    if (!dateOk(to)) return reply.code(400).send({ error: 'to must be YYYY-MM-DD' });
+    household.setLeftAlone(again === true ? null : { to, at: new Date().toISOString(), by: req.person.name });
+    return { ok: true };
   });
 
   app.get('/sync/status', async () => ({ accounts: await actual.syncStatus(), ...bankSync.status() }));
@@ -179,13 +261,11 @@ export function buildApp({ token, people = [{ id: 'person_1', name: '', token }]
   };
   const incomeOpts = { baseIncome: fcfg.baseIncome ?? {}, excludeIncome: fcfg.excludeIncome ?? ['starting balances'] };
 
-  // Writes a plan's budgets. The entry is logged first, so whatever happens half way can still be undone.
-  // If a write fails, the ones already made are put back; the entry stays only when that fails too.
-  async function applyEntry(entry) {
-    balancingLog.add(entry);
+  // Writes budgets. When one fails, the ones already made are put back.
+  async function writeCells(cells) {
     const tried = [];
     try {
-      for (const c of entry.cells) {
+      for (const c of cells) {
         tried.push(c);
         await actual.setBudget(c.month, c.categoryId, c.to);
       }
@@ -195,12 +275,24 @@ export function buildApp({ token, people = [{ id: 'person_1', name: '', token }]
     }
     try {
       for (const c of tried) await actual.setBudget(c.month, c.categoryId, c.from);
-      balancingLog.remove(entry.id);
-      return { error: 'a write failed, nothing was changed' };
+      return 'put back';
     } catch (err) {
       app.log.error(err);
-      return { error: 'a write failed half way, undo it from the history', logId: entry.id };
+      return 'half way';
     }
+  }
+
+  // Writes a plan's budgets. The entry is logged first, so whatever happens half way can still be undone.
+  // If a write fails, the ones already made are put back; the entry stays only when that fails too.
+  async function applyEntry(entry) {
+    balancingLog.add(entry);
+    const failed = await writeCells(entry.cells);
+    if (failed === 'half way') return { error: 'a write failed half way, undo it from the history', logId: entry.id };
+    if (failed) {
+      balancingLog.remove(entry.id);
+      return { error: 'a write failed, nothing was changed' };
+    }
+    return null;
   }
 
   async function buildPlan(from, to) {
@@ -363,11 +455,24 @@ export function buildApp({ token, people = [{ id: 'person_1', name: '', token }]
     const entry = balancingLog.get(req.body?.id);
     if (!entry) return reply.code(404).send({ error: 'no such log entry' });
     await actual.refresh?.();
+    // Wrap-ups pass an amount on, so undoing one passes it back. That stays right when the budget changed since,
+    // for instance by the next week's wrap-up.
+    const byAmount = entry.kind === 'wrap';
     const months = [...new Set(entry.cells.map((c) => c.month))];
     const now = months.length ? await actual.balancingMonths(months, incomeOpts) : [];
     const current = new Map(now.flatMap((m) => m.cats.map((c) => [`${m.month}|${c.id}`, c.budgeted])));
     const conflicts = [];
     let restored = 0;
+    if (byAmount) {
+      const cells = entry.cells.map((c) => {
+        const amount = current.get(`${c.month}|${c.categoryId}`) ?? c.to;
+        return { ...c, from: amount, to: amount - (c.to - c.from) };
+      });
+      const failed = await writeCells(cells);
+      if (failed) return reply.code(500).send({ error: failed === 'put back' ? 'nothing was changed' : 'internal error' });
+      balancingLog.remove(entry.id);
+      return { ok: true, restored: cells.length, conflicts };
+    }
     for (const c of entry.cells) {
       const amount = current.get(`${c.month}|${c.categoryId}`);
       if (amount === c.from) continue; // already back (a change that stopped half way, or an earlier undo)
@@ -388,22 +493,26 @@ export function buildApp({ token, people = [{ id: 'person_1', name: '', token }]
   app.get('/transactions/uncategorized', async () => {
     const today = actual.today();
     const since = `${Number(today.slice(0, 4)) - 1}${today.slice(4)}`;
-    const [txs, history, cats] = await Promise.all([
+    const [txs, history, cats, accounts] = await Promise.all([
       actual.uncategorized(),
       actual.history(since),
       actual.listCategories(),
+      actual.accounts(),
     ]);
+    const transfers = matchTransfers(txs);
     const names = new Map(cats.map((c) => [c.id, c.name]));
     const uses = new Map();
     for (const h of history) if (names.has(h.categoryId)) uses.set(h.categoryId, (uses.get(h.categoryId) ?? 0) + 1);
     return {
       // Categories by how often they were used in the last year, so the app can offer the likely ones first.
       frequent: [...uses].sort((a, b) => b[1] - a[1]).map(([id]) => id),
+      accounts, // where a transfer can go to or come from
       transactions: txs.map((t) => {
         const s = suggestCategory(t.payee, history);
         const name = s && names.get(s.categoryId);
         return {
           ...t,
+          transfer: transfers.get(t.id) ?? null, // the other side, when it looks like money moved between accounts
           splitSuggestion: t.amount < 0 ? splitSuggestionFor(t.payee, splitRules, cats) : null,
           suggestion: name
             ? {
@@ -419,7 +528,24 @@ export function buildApp({ token, people = [{ id: 'person_1', name: '', token }]
 
   // Someone else got to this purchase first: say where it is now, so the app can too.
   const refuse = (reply, { error, categoryId }, cats) =>
-    reply.code(error === 'not found' ? 404 : 409).send({ error, now: cats.find((c) => c.id === categoryId)?.name });
+    reply.code(error === 'not found' ? 404 : 409).send({
+      error,
+      now: categoryId ? cats.find((c) => c.id === categoryId)?.name : error === 'already sorted' ? 'Transfers' : undefined,
+    });
+
+  // Money that went between two of your own accounts. Body: { otherId } to link the two sides, or { accountId } when
+  // the other side has not shown up, so Actual makes it (the bank's own copy is matched to it when it comes in).
+  write('/transactions/:id/transfer', async (req, reply) => {
+    const { otherId, accountId } = req.body ?? {};
+    const one = [otherId, accountId].filter((x) => typeof x === 'string' && x);
+    if (one.length !== 1) return reply.code(400).send({ error: 'otherId or accountId required' });
+    await actual.refresh?.();
+    const res = await actual.linkTransfer(req.params.id, otherId ? { otherId } : { accountId });
+    if (res.error === 'does not match') return reply.code(400).send({ error: 'the two do not match' });
+    if (res.error) return refuse(reply, res, await (actual.knownCategories ?? actual.listCategories)());
+    household.addTransfer(req.params.id, res.undo);
+    return { ok: true };
+  });
 
   write('/transactions/:id/category', async (req, reply) => {
     const { categoryId } = req.body ?? {};
@@ -432,9 +558,16 @@ export function buildApp({ token, people = [{ id: 'person_1', name: '', token }]
     return { ok: true };
   });
 
-  // Undo of the two routes around this one. Body: what was saved, { categoryId } or { split: true }.
+  // Undo of the routes around this one. Body: what was saved, { categoryId }, { split: true } or { transfer: true }.
   write('/transactions/:id/uncategorize', async (req, reply) => {
-    const { categoryId, split } = req.body ?? {};
+    const { categoryId, split, transfer } = req.body ?? {};
+    if (transfer === true) {
+      await actual.refresh?.();
+      const res = await actual.unlinkTransfer(req.params.id, household.transfer(req.params.id));
+      if (res.error) return reply.code(res.error === 'not found' ? 404 : 409).send(res);
+      household.removeTransfer(req.params.id);
+      return { ok: true };
+    }
     if (split === true ? categoryId !== undefined : typeof categoryId !== 'string' || !categoryId) {
       return reply.code(400).send({ error: 'categoryId or split: true required' });
     }

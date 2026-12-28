@@ -5,35 +5,61 @@ import { createFreshness } from './freshness.js';
 import { openBudget } from './open_budget.js';
 import { accountSyncStatus } from './sync_status.js';
 import { mkdirSync, readFileSync } from 'node:fs';
-import { weekBounds, monthBounds, localDate } from './weekly.js';
+import { weekInMonth, monthBounds, localDate } from './weekly.js';
 
-// Per-category balance (carryover included) and spend so far this week within the month.
-// Only live (non-deleted, non-hidden, non-income) categories; keyed by id, never by name.
-export async function readCategories(client, today) {
+const monthList = (from, to) => {
+  const out = [];
+  let [y, m] = from.split('-').map(Number);
+  for (let k = from; k <= to; k = `${y}-${String(m).padStart(2, '0')}`) {
+    out.push(k);
+    if (++m > 12) { m = 1; y++; }
+  }
+  return out;
+};
+
+// What weeklyPosition needs for every live (not hidden, not income) category, in the order of the budget.
+// `since` is the month the weekly budgets began; the finished months from there on are listed in `earlier`.
+export async function readCategories(client, today, since = '') {
   const month = today.slice(0, 7);
-  const bm = await client.getBudgetMonth(month);
-  const week = weekBounds(today);
-  const mb = monthBounds(today);
-  const from = week.start > mb.start ? week.start : mb.start;
-  const to = week.end < mb.end ? week.end : mb.end;
+  const months = monthList(since && since < month ? since : month, month);
+  const budgets = [];
+  for (const m of months) {
+    const bm = await client.getBudgetMonth(m);
+    budgets.push(new Map(bm.categoryGroups.flatMap((g) => g.categories.map((c) => [c.id, c]))));
+    if (m === month) budgets.groups = bm.categoryGroups;
+  }
+  const { from, to } = weekInMonth(today);
   const { data } = await client.runQuery(
     client
       .q('transactions')
-      .filter({ date: { $gte: from, $lte: to }, category: { $ne: null } })
-      .select(['category', 'amount']),
+      .filter({ date: { $gte: monthBounds(today).start, $lte: to }, category: { $ne: null }, 'account.offbudget': false })
+      .select(['category', 'amount', 'date']),
   );
-  const spent = new Map();
-  for (const t of data) spent.set(t.category, (spent.get(t.category) ?? 0) - t.amount);
+  const before = new Map(), thisWeek = new Map();
+  for (const t of data) {
+    const sums = t.date < from ? before : thisWeek;
+    sums.set(t.category, (sums.get(t.category) ?? 0) + t.amount);
+  }
+  const rolledIn = (c) => c.balance - c.budgeted - c.spent;
   const out = [];
-  for (const g of bm.categoryGroups) {
-    if (g.is_income) continue;
+  for (const g of budgets.groups) {
+    if (g.is_income || g.hidden) continue;
     for (const c of g.categories) {
+      if (c.hidden) continue;
       out.push({
         id: c.id,
         name: c.name,
         group: g.name,
+        budgeted: c.budgeted,
         balance: c.balance,
-        spentThisWeek: Math.max(0, spent.get(c.id) ?? 0),
+        spent: c.spent,
+        before: before.get(c.id) ?? 0,
+        thisWeek: thisWeek.get(c.id) ?? 0,
+        earlier: budgets
+          .slice(0, -1)
+          .map((m) => m.get(c.id))
+          .filter(Boolean)
+          .map((e) => ({ budgeted: e.budgeted, spent: e.spent, rolledIn: rolledIn(e) })),
       });
     }
   }
@@ -63,11 +89,12 @@ export async function readUncategorized(client) {
         'account.offbudget': false,
         'payee.transfer_acct': null,
       })
-      .select(['id', 'date', 'amount', 'payee.name', 'imported_payee', 'account.name', 'notes'])
+      .select(['id', 'date', 'amount', 'payee.name', 'imported_payee', 'account', 'account.name', 'notes'])
       .orderBy({ date: 'desc' }),
   );
   return data.map((t) => ({
     id: t.id,
+    accountId: t.account,
     date: t.date,
     amount: t.amount,
     payee: t.imported_payee || t['payee.name'] || '',
@@ -97,7 +124,7 @@ export async function splitExisting(client, internal, id, parts) {
   const t = data[0];
   if (!t) return { error: 'not found' };
   if (t.is_parent || t.is_child) return { error: 'already split' };
-  if (t.category) return { error: 'already sorted', categoryId: t.category };
+  if (t.category || t.transfer_id) return { error: 'already sorted', categoryId: t.category };
   const res = await internal.send('rule-apply-actions', { transactions: [t], actions: splitActions(parts) });
   if (!res || res.errors?.length) return { error: 'split failed' };
   return { ok: true };
@@ -111,7 +138,7 @@ export async function categorizeExisting(client, id, categoryId) {
   if (!t) return { error: 'not found' };
   if (t.is_parent) return { error: 'already split' };
   if (t.category === categoryId) return { ok: true };
-  if (t.category) return { error: 'already sorted', categoryId: t.category };
+  if (t.category || t.transfer_id) return { error: 'already sorted', categoryId: t.category };
   await client.updateTransaction(id, { category: categoryId });
   return { ok: true };
 }
@@ -141,6 +168,60 @@ export async function uncategorizeExisting(client, internal, id, expected) {
   await internal.send('transactions-batch-update', {
     deleted: parts.map((p) => ({ id: p.id })),
     updated: [{ id, is_parent: false, category: null, error: null, payee: t.payee ?? parts[0].payee }],
+  });
+  return { ok: true };
+}
+
+// Money that went from one account to the other, as Actual stores it: both sides point at each other and carry the
+// other account's own payee, and neither has a category. `other` is the matching transaction ({ otherId }), or the
+// account where Actual should make the missing side ({ accountId }). Returns what linking replaced, for the undo.
+// Linking two existing transactions uses the same internal batch update as Actual's own "Make transfer".
+export async function linkTransfer(client, internal, id, { otherId, accountId }) {
+  const wanted = otherId ? [id, otherId] : [id];
+  const { data } = await client.runQuery(client.q('transactions').filter({ id: { $oneof: wanted } }).select(['*']).options({ splits: 'all' }));
+  const t = data.find((x) => x.id === id);
+  const other = otherId && data.find((x) => x.id === otherId);
+  if (!t || (otherId && !other)) return { error: 'not found' };
+  for (const x of other ? [t, other] : [t]) {
+    if (x.is_parent || x.is_child) return { error: 'already split' };
+    if (x.category || x.transfer_id) return { error: 'already sorted', categoryId: x.category };
+  }
+  if (other ? other.account === t.account || other.amount !== -t.amount : accountId === t.account) return { error: 'does not match' };
+  const accounts = (await client.getAccounts()).filter((a) => !a.offbudget && !a.closed);
+  const target = other ? other.account : accountId;
+  if (![t.account, target].every((a) => accounts.some((x) => x.id === a))) return { error: 'does not match' };
+  const payees = new Map((await client.getPayees()).filter((p) => p.transfer_acct).map((p) => [p.transfer_acct, p.id]));
+  if (!payees.has(target) || !payees.has(t.account)) return { error: 'does not match' };
+  if (other) {
+    await internal.send('transactions-batch-update', {
+      updated: [
+        { id, payee: payees.get(target), transfer_id: otherId, category: null },
+        { id: otherId, payee: payees.get(t.account), transfer_id: id, category: null },
+      ],
+      runTransfers: false,
+    });
+    return { ok: true, undo: { otherId, payee: t.payee ?? null, otherPayee: other.payee ?? null } };
+  }
+  await internal.send('transactions-batch-update', { updated: [{ id, payee: payees.get(target), category: null }] });
+  return { ok: true, undo: { made: true, payee: t.payee ?? null } };
+}
+
+// Takes a linked transfer apart again, with the payees it had. A side that Actual made for it goes away, unless the
+// bank has sent the real one in the meantime.
+export async function unlinkTransfer(client, internal, id, undo) {
+  const read = async (x) => (await client.runQuery(client.q('transactions').filter({ id: x }).select(['*']).options({ splits: 'all' }))).data[0];
+  const t = await read(id);
+  if (!t) return { error: 'not found' };
+  if (!t.transfer_id) return t.category ? { error: 'changed since' } : { ok: true };
+  if (!undo || (undo.otherId && undo.otherId !== t.transfer_id)) return { error: 'changed since' };
+  const other = await read(t.transfer_id);
+  if (undo.made && other && !other.imported_id && !other.reconciled) {
+    await internal.send('transactions-batch-update', { updated: [{ id, payee: undo.payee }] });
+    return { ok: true };
+  }
+  await internal.send('transactions-batch-update', {
+    updated: [{ id, payee: undo.payee, transfer_id: null }, ...(other ? [{ id: other.id, payee: undo.otherPayee ?? null, transfer_id: null }] : [])],
+    runTransfers: false,
   });
   return { ok: true };
 }
@@ -244,13 +325,16 @@ export async function createActual(cfg) {
       return { accounts: accounts.length };
     },
     today: () => localDate(Date.now(), cfg.timeZone),
-    categories: (today) => readCategories(api, today),
+    categories: (today, since) => readCategories(api, today, since),
+    accounts: async () => (await api.getAccounts()).filter((a) => !a.offbudget && !a.closed).map((a) => ({ id: a.id, name: a.name })),
     listCategories: () => readCategoryList(api),
     uncategorized: () => readUncategorized(api),
     history: (since) => readHistory(api, since),
     setCategory: (id, categoryId) => categorizeExisting(api, id, categoryId),
     uncategorize: (id, expected) => uncategorizeExisting(api, apiCjs.internal, id, expected),
     splitTransaction: (id, parts) => splitExisting(api, apiCjs.internal, id, parts),
+    linkTransfer: (id, other) => linkTransfer(api, apiCjs.internal, id, other),
+    unlinkTransfer: (id, undo) => unlinkTransfer(api, apiCjs.internal, id, undo),
     syncStatus: () => readSyncStatus(api, Date.now()),
     runSync: async (accountId) => {
       try {
@@ -278,7 +362,7 @@ export async function createActual(cfg) {
     clearInterval(keepWarm);
     return api.shutdown();
   };
-  for (const name of ['summary', 'categories', 'listCategories', 'uncategorized', 'history', 'syncStatus', 'forecastInputs', 'balancingMonths']) {
+  for (const name of ['summary', 'categories', 'accounts', 'listCategories', 'uncategorized', 'history', 'syncStatus', 'forecastInputs', 'balancingMonths']) {
     const original = adapter[name];
     adapter[name] = async (...args) => {
       await freshness.read();

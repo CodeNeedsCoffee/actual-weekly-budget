@@ -6,12 +6,13 @@ import { loadForecastConfig } from './forecast_config.js';
 import { createLog } from './balancing_log.js';
 import { createBankSync } from './bank_sync.js';
 import { createMoveNote } from './move_note.js';
+import { createHousehold } from './household.js';
 import { join } from 'node:path';
 
 const cfg = loadConfig();
 const actual = await createActual(cfg);
 const bankSync = createBankSync({ actual, everyHours: cfg.bankSyncHours });
-const app = buildApp({ bankSync, people: cfg.people, actual, splitRules: loadSplitRules(cfg.splitRulesFile), forecastConfig: loadForecastConfig(cfg.forecastConfigFile), balancingLog: createLog(join(cfg.dataDir, 'balancing-log.json')), moveNote: createMoveNote(join(cfg.dataDir, 'move-note.json')), clientIpHeader: cfg.clientIpHeader, logger: true });
+const app = buildApp({ bankSync, people: cfg.people, actual, splitRules: loadSplitRules(cfg.splitRulesFile), forecastConfig: loadForecastConfig(cfg.forecastConfigFile), balancingLog: createLog(join(cfg.dataDir, 'balancing-log.json')), household: createHousehold(join(cfg.dataDir, 'household.json')), moveNote: createMoveNote(join(cfg.dataDir, 'move-note.json')), clientIpHeader: cfg.clientIpHeader, logger: true });
 if (!process.env.TZ) app.log.warn(`TZ is not set, so days change at midnight ${cfg.timeZone}; set TZ to your own time zone`);
 await app.listen({ port: cfg.port, host: cfg.host });
 const stopBankSync = bankSync.start();
