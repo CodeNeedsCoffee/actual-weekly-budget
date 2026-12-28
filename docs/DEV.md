@@ -43,6 +43,8 @@ How it works: the 14-day forecast uses worst-case amounts for "approximately" an
 - `GET /transactions/uncategorized` lists them with suggestions, plus `frequent`: category ids by use over the last year.
 - `POST /transactions/:id/category { categoryId }` and `POST /transactions/:id/split { parts }` save one.
 - `POST /transactions/:id/uncategorize` undoes either: send what was saved, `{ categoryId }` or `{ split: true }`. If the transaction was changed since, it is left alone (409). Un-splitting uses the client's internal batch update, because deleting the parts one by one leaves a half-split transaction without its payee; check it again when the client version changes.
+- `split` takes percents, or `{ categoryId, amount }` for every part: exact cents, signed like the transaction and adding up to it (400 otherwise).
+- `GET /deposits` lists money that came in during the last 90 days and is sorted, with its parts. `POST /deposits/:id { was, parts }` puts one into other categories; `was` is how the caller saw it, and a deposit that changed since is left alone (409). Transfers, and deposits with a transfer among their parts, are left out.
 
 ## Month-end helper (extra-income pool)
 Config keys (same file as the forecast): `balancingFrom` (first month, `YYYY-MM`), optional `baseIncome` (`{ "<income category>": cents }`, overrides the budgeted income base), `excludeIncome` (income categories to ignore, default `starting balances`).
@@ -70,7 +72,7 @@ Moves free budget into the Savings category. "Free" is spare balance left after 
 `GET /recovery?from=` (defaults to `balancingFrom`) returns, per month from `from` to the current month, the running overspend, the extra income received and the amount applied, plus totals: `poolRemaining` (extra income not yet used), `overspentNow`, and `leftToRecover` (what is still overspent after the unused extra income is counted). The current month's extra income is not counted until the month ends. The app shows the totals at the end of the Monthly tidy-up.
 
 ## App behaviour
-- Four tabs: This week, Sort, Coming up, More (Weekly wrap-up, Monthly tidy-up, Bank accounts, Undo a past change, Settings). `AppData` holds everything loaded, so a change on one screen reaches the others.
+- Four tabs: This week, Sort, Coming up, More (Weekly wrap-up, Monthly tidy-up, Money in, Bank accounts, Undo a past change, Settings). `AppData` holds everything loaded, so a change on one screen reaches the others.
 - The app opens straight into the tabs when an address and token are saved (Settings > Connect to another server clears them).
 - Reads are saved on the phone. This week and Coming up show the saved copy at once while the fresh one loads. When the bridge cannot be reached (after two more tries) a note says how old the numbers are; it retries from there, and when the app comes back to the front. Writes always need the bridge. The saved copy is cleared when the connection is changed.
 - "Can I afford it?" is answered on the phone from the weekly numbers with the same rules as `POST /afford`.

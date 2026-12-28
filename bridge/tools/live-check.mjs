@@ -83,6 +83,7 @@ try {
     { date: today, amount: -6400, payee_name: 'Card payment', imported_payee: 'CARD PAYMENT' },
     { date: today, amount: -5000, payee_name: 'To the card', imported_payee: 'TO THE CARD' },
   ]);
+  await api.addTransactions(account, [{ date: today, amount: 30000, payee_name: 'Friends', imported_payee: 'FRIENDS' }]);
   await api.addTransactions(card, [{ date: today, amount: 6400, payee_name: 'Payment', imported_payee: 'PAYMENT' }]);
   const sunday = new Date(Date.parse(today) - new Date(today).getUTCDay() * 86400000);
   const lastWeek = new Date(sunday - 86400000).toISOString().slice(0, 10);
@@ -130,6 +131,24 @@ try {
   assert.equal((await call('Ann', 'POST', `${at}/category`, { categoryId: food })).status, 409);
   assert.equal((await inbox('Ann')).length, before.length - 1);
   assert.equal((await call('Ben', 'POST', `${at}/uncategorize`, { split: true })).status, 200);
+  assert.deepEqual(await inbox('Ann'), before);
+
+  // A deposit over several budgets by exact amounts, then differently, then all in one, then back in the inbox.
+  const paid = before.find((t) => t.amount === 30000);
+  const amounts = (a, b) => [{ categoryId: food, amount: a }, { categoryId: home, amount: b }];
+  const deposits = async () => (await call('Ann', 'GET', '/deposits')).body.deposits.map((d) => [d.id, d.payee, d.parts.map((p) => [p.name, p.amount]).sort()]);
+  assert.deepEqual(await deposits(), []);
+  const spentBefore = (await call('Ann', 'GET', '/weekly')).body.categories.find((c) => c.id === home).monthRemaining;
+  assert.equal((await call('Ann', 'POST', `/transactions/${paid.id}/split`, { parts: amounts(17500, 10000) })).status, 400);
+  assert.equal((await call('Ann', 'POST', `/transactions/${paid.id}/split`, { parts: amounts(17500, 12500) })).status, 200);
+  assert.deepEqual(await deposits(), [[paid.id, 'FRIENDS', [['Food', 17500], ['Home', 12500]]]]);
+  assert.equal((await call('Ann', 'GET', '/weekly')).body.categories.find((c) => c.id === home).monthRemaining, spentBefore + 12500);
+  assert.equal((await call('Ben', 'POST', `/deposits/${paid.id}`, { was: amounts(17500, 12500), parts: amounts(25000, 5000) })).status, 200);
+  assert.equal((await call('Ann', 'POST', `/deposits/${paid.id}`, { was: amounts(17500, 12500), parts: amounts(1, 29999) })).status, 409);
+  assert.deepEqual(await deposits(), [[paid.id, 'FRIENDS', [['Food', 25000], ['Home', 5000]]]]);
+  assert.equal((await call('Ann', 'POST', `/deposits/${paid.id}`, { was: amounts(25000, 5000), parts: [{ categoryId: home, amount: 30000 }] })).status, 200);
+  assert.deepEqual(await deposits(), [[paid.id, 'FRIENDS', [['Home', 30000]]]]);
+  assert.equal((await call('Ann', 'POST', `/transactions/${paid.id}/uncategorize`, { categoryId: home })).status, 200);
   assert.deepEqual(await inbox('Ann'), before);
 
   // Transfers: link the two sides and undo it, then let Actual make a missing side and undo that.

@@ -2,7 +2,7 @@ import Fastify from 'fastify';
 import { weeklyPosition, weekInMonth, dayBefore } from './weekly.js';
 import { affordCheck } from './afford.js';
 import { suggestCategory } from './suggest.js';
-import { splitActions } from './splits.js';
+import { splitActions, checkAmounts } from './splits.js';
 import { splitSuggestionFor } from './split_rules.js';
 import { forecast, payoffAdvice } from './forecast.js';
 import { findAccount } from './forecast_config.js';
@@ -578,7 +578,29 @@ export function buildApp({ token, people = [{ id: 'person_1', name: '', token }]
     return { ok: true };
   });
 
-  // Body: { parts: [{ categoryId, percent? }] }; one part may omit percent (takes the remainder).
+  // Money that came in during the last 90 days and where it went.
+  app.get('/deposits', async () => ({ deposits: await actual.deposits(new Date(Date.parse(actual.today()) - 90 * 86400000).toISOString().slice(0, 10)) }));
+
+  // Puts a deposit into other budgets. Body: { was, parts }, both [{ categoryId, amount }] in cents; `was` is how it was shown.
+  write('/deposits/:id', async (req, reply) => {
+    const { was, parts } = req.body ?? {};
+    try {
+      checkAmounts(parts);
+    } catch (e) {
+      return reply.code(400).send({ error: e.message });
+    }
+    if (!Array.isArray(was) || !was.length || was.some((p) => !Number.isSafeInteger(p?.amount))) return reply.code(400).send({ error: 'was required' });
+    const cats = await (actual.knownCategories ?? actual.listCategories)();
+    if (!parts.every((p) => cats.some((c) => c.id === p.categoryId))) return reply.code(400).send({ error: 'unknown categoryId' });
+    await actual.refresh?.(); // a change made elsewhere since must not be overwritten
+    const res = await actual.reallocate(req.params.id, was, parts);
+    if (res.error === 'does not add up' || res.error === 'not a deposit') return reply.code(400).send(res);
+    if (res.error) return refuse(reply, res, cats);
+    return { ok: true };
+  });
+
+  // Body: { parts: [{ categoryId, percent? }] }; one part may omit percent (takes the remainder). Or
+  // { parts: [{ categoryId, amount }] } with exact cents, signed like the transaction and adding up to it.
   write('/transactions/:id/split', async (req, reply) => {
     const parts = req.body?.parts;
     try {
@@ -591,6 +613,7 @@ export function buildApp({ token, people = [{ id: 'person_1', name: '', token }]
       return reply.code(400).send({ error: 'unknown categoryId' });
     }
     const res = await actual.splitTransaction(req.params.id, parts);
+    if (res.error === 'does not add up') return reply.code(400).send(res);
     if (res.error) return refuse(reply, res, cats);
     return { ok: true };
   });

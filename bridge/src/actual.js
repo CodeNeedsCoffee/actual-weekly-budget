@@ -1,6 +1,6 @@
 import * as api from '@actual-app/api';
 import apiCjs from '@actual-app/api';
-import { splitActions } from './splits.js';
+import { splitActions, addsUp } from './splits.js';
 import { createFreshness } from './freshness.js';
 import { openBudget } from './open_budget.js';
 import { accountSyncStatus } from './sync_status.js';
@@ -125,6 +125,7 @@ export async function splitExisting(client, internal, id, parts) {
   if (!t) return { error: 'not found' };
   if (t.is_parent || t.is_child) return { error: 'already split' };
   if (t.category || t.transfer_id) return { error: 'already sorted', categoryId: t.category };
+  if (!addsUp(parts, t.amount)) return { error: 'does not add up' };
   const res = await internal.send('rule-apply-actions', { transactions: [t], actions: splitActions(parts) });
   if (!res || res.errors?.length) return { error: 'split failed' };
   return { ok: true };
@@ -170,6 +171,55 @@ export async function uncategorizeExisting(client, internal, id, expected) {
     updated: [{ id, is_parent: false, category: null, error: null, payee: t.payee ?? parts[0].payee }],
   });
   return { ok: true };
+}
+
+// Money that came in since `since` and is already sorted, newest first, with the categories it went to. Transfers
+// are left out, and so are deposits with a transfer among their parts: taking those apart would undo the transfer.
+export async function readDeposits(client, since) {
+  const { data } = await client.runQuery(
+    client
+      .q('transactions')
+      .filter({ date: { $gte: since }, 'account.offbudget': false })
+      .select(['id', 'date', 'amount', 'category', 'category.name', 'is_parent', 'is_child', 'parent_id', 'transfer_id', 'payee.name', 'imported_payee', 'account.name', 'starting_balance_flag'])
+      .orderBy({ date: 'desc' })
+      .options({ splits: 'all' }),
+  );
+  const children = new Map();
+  for (const t of data) if (t.is_child) children.set(t.parent_id, [...(children.get(t.parent_id) ?? []), t]);
+  const out = [];
+  for (const t of data) {
+    if (t.is_child || t.amount <= 0 || t.transfer_id || t.starting_balance_flag) continue;
+    const parts = t.is_parent ? children.get(t.id) ?? [] : [t];
+    if (!parts.length || parts.some((p) => p.transfer_id) || (!t.is_parent && !t.category)) continue;
+    out.push({
+      id: t.id,
+      date: t.date,
+      amount: t.amount,
+      payee: t.imported_payee || t['payee.name'] || parts[0]['payee.name'] || '',
+      account: t['account.name'],
+      parts: parts.map((p) => ({ categoryId: p.category ?? null, name: p['category.name'] ?? null, amount: p.amount })),
+    });
+  }
+  return out;
+}
+
+// Puts a deposit that is already sorted into other categories: one, or several with an amount each. `was` is what the
+// caller saw; when the deposit is no longer like that, someone changed it since and it is left alone.
+export async function reallocate(client, internal, id, was, parts) {
+  const read = async (f) => (await client.runQuery(client.q('transactions').filter(f).select(['*']).options({ splits: 'all' }))).data;
+  const t = (await read({ id })).find((x) => x.id === id);
+  if (!t) return { error: 'not found' };
+  const now = t.is_parent ? await read({ parent_id: id }) : [t];
+  if (t.is_child || t.amount <= 0 || t.transfer_id || now.some((p) => p.transfer_id)) return { error: 'not a deposit' };
+  const print = (list, category) => list.map((p) => `${p[category] ?? ''}:${p.amount}`).sort().join();
+  if (print(now, 'category') !== print(was, 'categoryId')) return { error: 'changed since' };
+  if (!addsUp(parts, t.amount)) return { error: 'does not add up' };
+  if (print(was, 'categoryId') === print(parts, 'categoryId')) return { ok: true };
+  if (t.is_parent || t.category) {
+    const cleared = await uncategorizeExisting(client, internal, id, t.is_parent ? { split: true } : { categoryId: t.category });
+    if (cleared.error) return cleared;
+  }
+  return parts.length === 1 ? categorizeExisting(client, id, parts[0].categoryId) : splitExisting(client, internal, id, parts);
 }
 
 // Money that went from one account to the other, as Actual stores it: both sides point at each other and carry the
@@ -333,6 +383,8 @@ export async function createActual(cfg) {
     setCategory: (id, categoryId) => categorizeExisting(api, id, categoryId),
     uncategorize: (id, expected) => uncategorizeExisting(api, apiCjs.internal, id, expected),
     splitTransaction: (id, parts) => splitExisting(api, apiCjs.internal, id, parts),
+    deposits: (since) => readDeposits(api, since),
+    reallocate: (id, was, parts) => reallocate(api, apiCjs.internal, id, was, parts),
     linkTransfer: (id, other) => linkTransfer(api, apiCjs.internal, id, other),
     unlinkTransfer: (id, undo) => unlinkTransfer(api, apiCjs.internal, id, undo),
     syncStatus: () => readSyncStatus(api, Date.now()),

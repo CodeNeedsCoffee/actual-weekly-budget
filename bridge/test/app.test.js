@@ -45,6 +45,8 @@ const fake = {
   // Nov 22 to 28 is $70 of a $300 month; $210 went before it.
   categories: async () => [{ id: 'c1', name: 'Groceries', group: 'Food', budgeted: 30000, balance: 8000, spent: -22000, before: -21000, thisWeek: -1000, earlier: [] }],
   accounts: async () => [{ id: 'chk', name: 'Checking' }, { id: 'sav', name: 'Savings' }],
+  deposits: async (since) => (fake.since = since, []),
+  reallocate: async (id, was, parts) => (id === 'moved' ? { error: 'changed since' } : id === 'off' ? { error: 'does not add up' } : (fake.reallocated = [id, was, parts], { ok: true })),
   linkTransfer: async (id, other) => (id === 'taken' ? { error: 'already sorted', categoryId: null } : other.otherId === 'odd' ? { error: 'does not match' } : (fake.linked = [id, other], { ok: true, undo: { otherId: other.otherId, payee: 'p' } })),
   unlinkTransfer: async (id, undo) => (undo ? (fake.unlinked = [id, undo], { ok: true }) : { error: 'changed since' }),
 };
@@ -465,4 +467,19 @@ test('the inbox points out transfers, and linking one can be undone', async () =
   assert.equal((await post('t1', 'transfer', { otherId: 'odd' })).statusCode, 400);
   assert.equal((await post('t1', 'transfer', { otherId: 't2', accountId: 'sav' })).statusCode, 400);
   assert.equal((await post('taken', 'transfer', { otherId: 't2' })).json().now, 'Transfers');
+});
+
+test('a deposit can be put into several budgets, and is refused when unclear or changed', async () => {
+  const a = app();
+  assert.equal((await a.inject({ method: 'GET', url: '/deposits', headers: auth })).statusCode, 200);
+  assert.equal(fake.since, '2026-08-26');
+  const post = async (id, body) => (await a.inject({ method: 'POST', url: `/deposits/${id}`, headers: auth, payload: body })).statusCode;
+  const was = [{ categoryId: 'c1', amount: 30000 }], parts = [{ categoryId: 'c1', amount: 17500 }, { categoryId: 'c2', amount: 12500 }];
+  assert.equal(await post('d', { was, parts }), 200);
+  assert.deepEqual(fake.reallocated, ['d', was, parts]);
+  assert.equal(await post('moved', { was, parts }), 409);
+  assert.equal(await post('off', { was, parts }), 400);
+  assert.equal(await post('d', { parts }), 400);
+  assert.equal(await post('d', { was, parts: [] }), 400);
+  assert.equal(await post('d', { was, parts: [{ categoryId: 'zz', amount: 30000 }] }), 400);
 });
