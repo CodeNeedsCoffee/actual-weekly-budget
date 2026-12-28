@@ -35,6 +35,7 @@ class AppData extends ChangeNotifier {
   final accounts = Slot<List<AccountSync>>();
   final tidy = Slot<TidyPlan>();
   final wrap = Slot<WeekWrap>();
+  final deposits = Slot<List<Deposit>>(); // read when its page is opened
   final history = Slot<List<BalanceLogEntry>>();
   bool syncing = false;
   int bankHours = 0; // how often the server asks the banks itself; 0: it does not
@@ -84,8 +85,15 @@ class AppData extends ChangeNotifier {
   Future<void> loadWeek() => _fill(week, client.weekly, saved: client.savedWeekly);
 
   Future<void> loadWrap() => _fill(wrap, client.wrap);
+
+  Future<void> loadDeposits() => _fill(deposits, client.deposits);
+
+  /// After a deposit went to other budgets. When it could only be taken apart it is back in Sort.
+  Future<void> depositsChanged() => Future.wait([loadDeposits(), loadWeek(), loadWrap(), loadTidy(), loadInbox()]);
+
   void _sorted() {
     loadWeek();
+    if (deposits.value != null) loadDeposits();
     loadWrap(); // what was sorted may be from last week
   }
 
@@ -141,7 +149,7 @@ class AppData extends ChangeNotifier {
   Future<void> loadAll() async {
     loadedAt = clock();
     unawaited(_loadPhone());
-    await Future.wait([_loadMe(), loadWeek(), loadWrap(), loadInbox(), loadAhead(), loadAccounts(), loadTidy(), loadHistory()]);
+    await Future.wait([_loadMe(), loadWeek(), loadWrap(), loadInbox(), loadAhead(), loadAccounts(), loadTidy(), loadHistory(), if (deposits.value != null) loadDeposits()]);
   }
 
   /// After budgets were changed by the tidy-up, the wrap-up or an undo.

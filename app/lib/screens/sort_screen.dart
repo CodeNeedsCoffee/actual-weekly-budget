@@ -7,6 +7,7 @@ import '../data/sorter.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/states.dart';
+import 'split_screen.dart';
 
 /// One purchase at a time: "What was this for?"
 class SortScreen extends StatefulWidget {
@@ -131,7 +132,7 @@ class _SortScreenState extends State<SortScreen> {
           child: Text('The other side isn’t here yet, so it is added for you. When your bank sends it, the two become one.', style: muted),
         ),
       ] else if (all)
-        for (final (group, list) in _grouped(cats)) ...[
+        for (final (group, list) in underHeadings(cats)) ...[
           Padding(
             padding: const EdgeInsets.only(top: 12, bottom: 8),
             child: Semantics(header: true, child: Text(group, style: context.text.titleMedium)),
@@ -145,6 +146,7 @@ class _SortScreenState extends State<SortScreen> {
           TextButton(onPressed: () => setState(() => _movedFor = null), child: const Text('It’s not a transfer'))
         else ...[
           TextButton(onPressed: () => setState(() => _allFor = all ? null : t.id), child: Text(all ? 'Show fewer' : 'Something else')),
+          if (incoming) TextButton(onPressed: () => _split(t, cats), child: const Text('Split it')),
           if (match == null && accounts.isNotEmpty) TextButton(onPressed: () => setState(() => _movedFor = t.id), child: const Text('It’s a transfer')),
         ],
         TextButton(onPressed: _sorter.skip, child: const Text('Skip for now')),
@@ -152,13 +154,22 @@ class _SortScreenState extends State<SortScreen> {
     ]);
   }
 
-  /// Under the same headings, and in the same order, as in Actual.
-  static List<(String, List<BudgetCategory>)> _grouped(List<BudgetCategory> cats) {
-    final by = <String, List<BudgetCategory>>{};
-    for (final c in cats) {
-      (by[c.group] ??= []).add(c);
-    }
-    return [for (final e in by.entries) (e.key, e.value)];
+  /// A deposit for more than one budget. The usual one is there to start with.
+  Future<void> _split(InboxTransaction t, List<BudgetCategory> cats) async {
+    final usual = t.suggestion;
+    final parts = await Navigator.of(context).push(MaterialPageRoute<List<DepositPart>>(
+      builder: (_) => SplitScreen(
+        payee: t.payee,
+        amount: t.amount,
+        categories: cats,
+        week: _data.week.value,
+        start: [if (usual != null) DepositPart(categoryId: usual.categoryId, name: usual.categoryName, amount: 0)],
+      ),
+    ));
+    if (parts == null || !mounted || _sorter.current?.id != t.id) return;
+    _sorter.pick(parts.length == 1
+        ? Choice.category(parts[0].categoryId!, parts[0].name)
+        : Choice.split([for (final p in parts) p.toJson()], nameList([for (final p in parts) p.name])));
   }
 
   /// What happened to the last purchase, with Undo. It stays until the next one, so there is no rush.

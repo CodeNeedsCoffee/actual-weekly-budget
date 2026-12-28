@@ -124,6 +124,43 @@ class Inbox {
   final List<String> frequent;
 }
 
+/// Part of a deposit and the budget it goes to. Null means no budget yet.
+class DepositPart {
+  const DepositPart({required this.categoryId, required this.name, required this.amount});
+  final String? categoryId;
+  final String name;
+  final int amount; // cents
+  Map<String, dynamic> toJson() => {'categoryId': categoryId, 'amount': amount};
+}
+
+/// Money that came in and was sorted.
+class Deposit {
+  Deposit({required this.id, required this.date, required this.amount, required this.payee, required this.account, required this.parts});
+  factory Deposit.fromJson(Map<String, dynamic> j) => Deposit(
+        id: j['id'] as String,
+        date: j['date'] as String,
+        amount: j['amount'] as int,
+        payee: j['payee'] as String,
+        account: (j['account'] ?? '') as String,
+        parts: [
+          for (final p in j['parts'] as List)
+            DepositPart(categoryId: (p as Map)['categoryId'] as String?, name: p['name'] as String? ?? 'Not sorted', amount: p['amount'] as int),
+        ],
+      );
+  final String id, date, payee, account;
+  final int amount;
+  final List<DepositPart> parts;
+}
+
+/// Under the same headings, and in the same order, as in Actual.
+List<(String, List<BudgetCategory>)> underHeadings(List<BudgetCategory> cats) {
+  final by = <String, List<BudgetCategory>>{};
+  for (final c in cats) {
+    (by[c.group] ??= []).add(c);
+  }
+  return [for (final e in by.entries) (e.key, e.value)];
+}
+
 /// The other side of money that seems to have moved between two accounts.
 class TransferMatch {
   TransferMatch({required this.id, required this.account, required this.date});

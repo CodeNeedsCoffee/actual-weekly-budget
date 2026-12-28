@@ -171,6 +171,13 @@ class BridgeClient {
   Future<void> split(String transactionId, List<Map<String, dynamic>> parts) =>
       _post('/transactions/$transactionId/split', {'parts': parts}, timeout: const Duration(seconds: 30), conflict: 'That purchase was already split');
 
+  /// Money that came in lately, already sorted.
+  Future<List<Deposit>> deposits() async => [for (final d in (await _getJson('/deposits'))['deposits'] as List) Deposit.fromJson(d as Map<String, dynamic>)];
+
+  /// Puts a sorted deposit into other budgets. Refused when it is no longer as [d] shows it.
+  Future<void> reallocate(Deposit d, List<DepositPart> parts) => _post('/deposits/${d.id}', {'was': d.parts, 'parts': parts},
+      timeout: const Duration(seconds: 30), conflict: 'It was changed somewhere else since');
+
   /// Money between two accounts: links it to its other side, or has a missing side made in [accountId].
   Future<void> transfer(String transactionId, {String? otherId, String? accountId}) => _post(
       '/transactions/$transactionId/transfer', {'otherId': ?otherId, 'accountId': ?accountId},

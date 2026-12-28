@@ -70,6 +70,9 @@ class FakeBridge {
   var down = false;
   int reads = 0;
   bool failWrites = false;
+  List deposit = [
+    {'categoryId': 'Electric', 'name': 'Electric', 'amount': 30000},
+  ];
   String? conflictNow; // set: someone else was first, and it is now here
   Map? moved; // what either person said about moving money
   String me = 'Ann';
@@ -107,6 +110,9 @@ class FakeBridge {
     final u = r.url;
     if (r.method == 'POST') {
       sent.add('${u.path} ${r.body}');
+      if (u.path == '/deposits/v') {
+        deposit = [for (final p in (jsonDecode(r.body) as Map)['parts'] as List) {...p as Map, 'name': p['categoryId']}];
+      }
       if (u.path == '/wrap/apply') {
         final total = ((jsonDecode(r.body) as Map)['moves'] as List).fold<int>(0, (s, m) => s + ((m as Map)['amount'] as int));
         wrapped = {'how': 'moved', 'by': me, 'total': total, 'logId': 'wrap'};
@@ -153,6 +159,11 @@ class FakeBridge {
           'decision': wrapped,
         };
       }(),
+      '/deposits' => {
+        'deposits': [
+          {'id': 'v', 'date': '2026-12-18', 'amount': 30000, 'payee': 'Transfer from friends', 'account': 'Checking', 'parts': deposit},
+        ],
+      },
       '/categories' => {
         'categories': [
           for (final c in cats) {...c, 'isIncome': false},

@@ -29,6 +29,9 @@ int? parseCents(String text) {
   return (int.tryParse(m[1]!) ?? 0) * 100 + int.parse((m[2] ?? '').padRight(2, '0'));
 }
 
+/// Cents as they are typed into a field: "", "12", "12.50".
+String typedMoney(int cents) => cents == 0 ? '' : cents % 100 == 0 ? '${cents ~/ 100}' : (cents / 100).toStringAsFixed(2);
+
 const _days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const _months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 

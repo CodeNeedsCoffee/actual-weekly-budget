@@ -6,6 +6,7 @@ import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/states.dart';
 import 'accounts_screen.dart';
+import 'deposits_screen.dart';
 import 'history_screen.dart';
 import 'settings_screen.dart';
 import 'tidy_screen.dart';
@@ -43,6 +44,12 @@ class MoreScreen extends StatelessWidget {
                         ? 'Nothing to do right now'
                         : '${plural(questions, 'quick question')} for you',
                 onTap: () => open(context, TidyScreen(data: data)),
+              ),
+              _Row(
+                icon: Icons.call_split,
+                title: 'Money in',
+                note: 'Put a deposit into one or more budgets',
+                onTap: () => open(context, DepositsScreen(data: data)),
               ),
               _Row(
                 icon: stale.isEmpty ? Icons.account_balance_outlined : Icons.warning_amber_rounded,

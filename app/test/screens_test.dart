@@ -218,6 +218,60 @@ void main() {
     expect(seen('1 purchase to sort'), findsOneWidget);
   });
 
+  testWidgets('a deposit goes into several budgets with exact amounts, and comes back with undo', (t) async {
+    await start(t);
+    await tap(t, '3 purchases to sort');
+    await tap(t, 'Skip for now');
+    expect(find.text('Split it'), findsNothing); // only for money that came in
+    await tap(t, 'Skip for now');
+    await tap(t, 'Split it');
+    expect(seen(r'$18.99 still needs a place'), findsOneWidget);
+    await tap(t, 'Add a budget');
+    await tap(t, 'Groceries');
+    await t.enterText(find.byType(TextField), '20');
+    await t.pumpAndSettle();
+    expect(seen(r'$1.01 more than came in'), findsOneWidget);
+    await tap(t, 'Save'); // does nothing yet
+    await t.enterText(find.byType(TextField), '10');
+    await t.pumpAndSettle();
+    await tap(t, 'Add a budget');
+    expect(find.text('Groceries').hitTestable(), findsNothing); // each budget once
+    await tap(t, 'Gas');
+    await tap(t, 'Add a budget');
+    await tap(t, 'Coffee'); // left empty: not used
+    await t.tap(find.text('The rest').at(1));
+    await t.pumpAndSettle();
+    expect(seen('All of it has a place'), findsOneWidget);
+    await tap(t, 'Save');
+    expect(bridge.sent, ['/transactions/3/split {"parts":[{"categoryId":"Groceries","amount":1000},{"categoryId":"Gas","amount":899}]}']);
+    expect(seen('Saved to Groceries and Gas'), findsOneWidget);
+    await tap(t, 'Undo');
+    expect(bridge.sent.last, '/transactions/3/uncategorize {"split":true}');
+  });
+
+  testWidgets('a sorted deposit can be split later, covering what a budget is over', (t) async {
+    await start(t);
+    await tap(t, 'More');
+    await tap(t, 'Money in');
+    expect(seen('Electric'), findsOneWidget);
+    await tap(t, 'Transfer from friends');
+    expect(seen('All of it has a place'), findsOneWidget);
+    await t.enterText(find.byType(TextField), '100');
+    await t.pumpAndSettle();
+    await tap(t, 'Add a budget');
+    await tap(t, 'Shopping');
+    expect(seen(r'$382.15 over this month'), findsOneWidget);
+    await t.tap(find.text('The rest').at(1)); // not enough to cover it
+    await t.pumpAndSettle();
+    await tap(t, 'Save');
+    expect(bridge.sent, ['/deposits/v {"was":[{"categoryId":"Electric","amount":30000}],"parts":[{"categoryId":"Electric","amount":10000},{"categoryId":"Shopping","amount":20000}]}']);
+    expect(seen(r'Electric $100.00, Shopping $200.00'), findsOneWidget);
+    bridge.failWrites = true;
+    await tap(t, 'Transfer from friends');
+    await tap(t, 'Save');
+    expect(seen('Can’t connect right now'), findsWidgets);
+  });
+
   testWidgets('a reminder can be set and cancelled, and moving the money clears the to-do', (t) async {
     await start(t);
     await tap(t, 'Coming up');
@@ -290,6 +344,12 @@ void main() {
     await tap(t, 'Yes, cover it all');
     await tap(t, 'Done');
     await tap(t, 'Monthly tidy-up');
+    await t.pageBack();
+    await t.pumpAndSettle();
+    await tap(t, 'Money in');
+    await tap(t, 'Transfer from friends');
+    await tap(t, 'Add a budget');
+    await tap(t, 'Shopping');
   });
 
   test('the forecast is put into words', () {

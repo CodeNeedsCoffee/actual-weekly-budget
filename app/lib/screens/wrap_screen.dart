@@ -303,10 +303,8 @@ class _CoverScreen extends StatefulWidget {
 
 class _CoverScreenState extends State<_CoverScreen> {
   late final Map<String, TextEditingController> _fields = {
-    for (final l in widget.left) l.id: TextEditingController(text: _typed(widget.plan.into(widget.over.id)[l.id] ?? 0)),
+    for (final l in widget.left) l.id: TextEditingController(text: typedMoney(widget.plan.into(widget.over.id)[l.id] ?? 0)),
   };
-
-  static String _typed(int cents) => cents == 0 ? '' : cents % 100 == 0 ? '${cents ~/ 100}' : (cents / 100).toStringAsFixed(2);
 
   @override
   void dispose() {
@@ -376,7 +374,7 @@ class _CoverScreenState extends State<_CoverScreen> {
     ]);
     final amount = Row(mainAxisSize: MainAxisSize.min, children: [
       TextButton(
-        onPressed: most == now ? null : () => setState(() => _fields[l.id]!.text = _typed(most)),
+        onPressed: most == now ? null : () => setState(() => _fields[l.id]!.text = typedMoney(most)),
         child: const Text('Max'),
       ),
       const SizedBox(width: 4),
