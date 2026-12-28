@@ -21,7 +21,14 @@ export function worstCase(amount, op, mode = 'worst') {
 
 function adjustmentDates(item, from, to) {
   const out = [];
+  if (item.from && item.from > from) from = item.from;
+  if (item.until && item.until < to) to = item.until;
+  if (item.everyDays && !(item.from && item.everyDays >= 1)) throw new Error(`"${item.name}": everyDays needs a from date`);
   for (let t = ms(from); t <= ms(to); t += DAY) {
+    if (item.everyDays) {
+      if (Math.round((t - ms(item.from)) / DAY) % item.everyDays === 0) out.push(iso(t));
+      continue;
+    }
     const d = new Date(t);
     const days = [].concat(item.dayOfMonth);
     const dim = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();

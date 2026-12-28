@@ -22,7 +22,7 @@ Some payments cover several budgets (rent with water and trash in it). The email
 Set `FORECAST_CONFIG_FILE` to a JSON file (kept out of git; see `bridge/forecast-config.example.json`):
 - `checking`, `savings`, `payoffCard`: case-insensitive substrings of the account names.
 - `buffer` (cents), `variablePerDay` (everyday spending paid from Checking), `incomeLateDays` (default 7).
-- `items`: estimates for things Actual has no schedule for (paychecks, unscheduled bills): `{ name, amount (cents, + income / - bill), dayOfMonth: [..] }`.
+- `items`: estimates for things Actual has no schedule for (paychecks, unscheduled bills): `{ name, amount (cents, + income / - bill), dayOfMonth: [..] }`, or `everyDays: 14` with `from` (a payday) instead of `dayOfMonth`. `from` and `until` also limit when an estimate counts, for a change of pay.
 
 How it works: the 14-day forecast uses worst-case amounts for "approximately" and "between" schedules, and shows the low point with and without income. Card schedules are listed separately, since they hit Checking only when the card is paid. A bill with no account is counted against Checking and income with no account is left out, each with a warning. The payoff advisor uses the stated amounts, looks 21 days ahead, and reports `safeNow` (survives a paycheck, scheduled in Actual or listed in `items`, up to `incomeLateDays` late) and `safeTotal` (if income arrives on time).
 
@@ -56,7 +56,7 @@ How it works: the 14-day forecast uses worst-case amounts for "approximately" an
 - `GET /deposits` lists money that came in during the last 90 days and is sorted, with its parts. `POST /deposits/:id { was, parts }` puts one into other categories; `was` is how the caller saw it, and a deposit that changed since is left alone (409). Transfers, and deposits with a transfer among their parts, are left out.
 
 ## Month-end helper (extra-income pool)
-Config keys (same file as the forecast): `balancingFrom` (first month, `YYYY-MM`), optional `baseIncome` (`{ "<income category>": cents }`, overrides the budgeted income base), `excludeIncome` (income categories to ignore, default `starting balances`).
+Config keys (same file as the forecast): `balancingFrom` (first month, `YYYY-MM`), optional `baseIncome` (`{ "<income category>": cents }`, overrides the budgeted income base) with `baseIncomeUntil` (`YYYY-MM`, the last month it counts), `excludeIncome` (income categories to ignore, default `starting balances`).
 
 - `GET /balancing/proposal` previews the plan (per-month extra, where it goes, overspend after); nothing is written.
 - `POST /balancing/apply { id, from, to }` writes it. The id must match the preview, so a changed plan is refused (409).

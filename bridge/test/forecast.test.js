@@ -112,3 +112,14 @@ test('the savings move is due before the first day under the buffer, not the low
   assert.equal(fc.fix.before, '2026-12-03');
   assert.equal(fc.fix.moveFromSavings, 70000);
 });
+
+test('an estimate can repeat every two weeks, and an old pay day can end', () => {
+  const items = [
+    { name: 'Old pay', amount: 210000, dayOfMonth: [13, 30], until: '2026-12-31' },
+    { name: 'New pay', amount: 180000, everyDays: 14, from: '2027-01-06' },
+  ];
+  const paid = (today, days) => forecast({ ...base, today, days, schedules: [], adjustments: { items } }).path.flatMap((d) => d.items.map((i) => `${d.date} ${i.name}`));
+  assert.deepEqual(paid('2026-12-28', 31), ['2026-12-30 Old pay', '2027-01-06 New pay', '2027-01-20 New pay']);
+  assert.deepEqual(paid('2027-03-30', 31), ['2027-03-31 New pay', '2027-04-14 New pay', '2027-04-28 New pay']); // over the clock change
+  assert.throws(() => forecast({ ...base, schedules: [], adjustments: { items: [{ name: 'x', amount: 1, everyDays: 14 }] } }));
+});

@@ -261,7 +261,7 @@ export function buildApp({ token, people = [{ id: 'person_1', name: '', token }]
     if (--m < 1) { m = 12; y--; }
     return `${y}-${String(m).padStart(2, '0')}`;
   };
-  const incomeOpts = { baseIncome: fcfg.baseIncome ?? {}, excludeIncome: fcfg.excludeIncome ?? ['starting balances'] };
+  const incomeOpts = { baseIncome: fcfg.baseIncome ?? {}, baseIncomeUntil: fcfg.baseIncomeUntil ?? '', excludeIncome: fcfg.excludeIncome ?? ['starting balances'] };
 
   // Writes budgets. When one fails, the ones already made are put back.
   async function writeCells(cells) {

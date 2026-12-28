@@ -331,10 +331,11 @@ export async function readForecastInputs(client) {
 
 // Per-month inputs for the extra-income planner. Income categories report balance = budgeted - received,
 // so received = budgeted - balance. `baseIncome` ({ name: cents }) overrides the budgeted base.
-export async function readBalancingMonths(client, months, { baseIncome = {}, excludeIncome = ['starting balances'] } = {}) {
+export async function readBalancingMonths(client, months, { baseIncome = {}, baseIncomeUntil = '', excludeIncome = ['starting balances'] } = {}) {
   const out = [];
   for (const month of months) {
     const bm = await client.getBudgetMonth(month);
+    const base = baseIncomeUntil && month > baseIncomeUntil ? {} : baseIncome;
     let surplus = 0;
     const cats = [];
     for (const g of bm.categoryGroups) {
@@ -342,7 +343,7 @@ export async function readBalancingMonths(client, months, { baseIncome = {}, exc
         if (g.is_income) {
           if (excludeIncome.includes(c.name.toLowerCase())) continue;
           const received = c.budgeted - c.balance;
-          surplus += received - (baseIncome[c.name] ?? c.budgeted);
+          surplus += received - (base[c.name] ?? c.budgeted);
         } else {
           cats.push({ id: c.id, name: c.name, budgeted: c.budgeted, balance: c.balance, carryover: !!c.carryover });
         }
