@@ -7,6 +7,8 @@ import { simpleParser } from 'mailparser';
 //
 // Rules (kept out of git): [{ from: "billing.example.com", lines: { "trash": "Trash" }, other: "Rent" }]
 // `from` is the sender's domain, `lines` maps a line of the statement to a category, `other` takes the rest.
+// Optional: `payees` (words in the payee's name) and `over` (cents) tell which payments have a statement coming, so
+// Sort can suggest waiting for it.
 export function loadStatementRules(path) {
   if (!path || !existsSync(path)) return [];
   const rules = JSON.parse(readFileSync(path, 'utf8'));
@@ -88,6 +90,17 @@ export function statementSplit(t, statements, rules, categories) {
     statement: true,
     parts: parts.map(([, a], i) => ({ categoryId: ids[i], amount: -a })),
   };
+}
+
+/** For a payment that has a statement coming but no split yet: { state: 'waiting' }, or { state: 'differs', total }. */
+export function statementState(t, statements, rules, today) {
+  if (t.amount >= 0) return null;
+  const payee = String(t.payee ?? '').toLowerCase();
+  const rule = rules.find((r) => (r.payees ?? []).some((p) => p && payee.includes(p.toLowerCase())) && -t.amount >= (r.over ?? 0));
+  if (!rule) return null;
+  const near = statements.filter((s) => s.from === rule.from && Math.abs(Date.parse(s.due) - Date.parse(t.date)) <= 10 * DAYS);
+  if (near.length) return near.some((s) => s.total === -t.amount) ? null : { state: 'differs', total: near[0].total };
+  return Date.parse(today) - Date.parse(t.date) <= 14 * DAYS ? { state: 'waiting' } : null; // it is not coming any more
 }
 
 /** The last statements, in a small file. A newer one for the same due date replaces the older. */

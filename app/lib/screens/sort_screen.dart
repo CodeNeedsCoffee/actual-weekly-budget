@@ -69,15 +69,24 @@ class _SortScreenState extends State<SortScreen> {
       for (final c in cats) c.id,
     ];
     final byId = {for (final c in cats) c.id: c.name};
+    final waiting = t.statement != null && t.statement!.total == null, exact = split?.fromStatement ?? false;
     final seen = <String>{?usual?.categoryId};
     return [
       if (match != null) ChoiceTile(label: 'Transfer ${t.amount > 0 ? 'from' : 'to'} ${match.account}', strong: true, onTap: () => _sorter.pick(Choice.transfer(match.account, otherId: match.id))),
-      if (usual != null) ChoiceTile(label: usual.categoryName, note: 'your usual', strong: match == null, onTap: () => _sorter.pick(Choice.category(usual.categoryId, usual.categoryName))),
-      if (split != null) ChoiceTile(label: _splitLabel(split), onTap: () => _sorter.pick(Choice.split(split.parts, 'two budgets'))),
+      if (waiting) ChoiceTile(label: 'Wait for the email', note: 'skips it for now', strong: match == null, onTap: _sorter.skip),
+      if (exact) _splitTile(split!, strong: match == null),
+      if (usual != null) ChoiceTile(label: usual.categoryName, note: 'your usual', strong: match == null && !waiting && !exact, onTap: () => _sorter.pick(Choice.category(usual.categoryId, usual.categoryName))),
+      if (split != null && !exact) _splitTile(split),
       for (final id in ids)
         if (byId.containsKey(id) && seen.add(id)) ChoiceTile(label: byId[id]!, onTap: () => _sorter.pick(Choice.category(id, byId[id]!))),
     ].take(4).toList();
   }
+
+  ChoiceTile _splitTile(SplitSuggestion s, {bool strong = false}) => ChoiceTile(
+        label: _splitLabel(s),
+        strong: strong,
+        onTap: () => _sorter.pick(Choice.split(s.parts, s.parts.length == 2 ? 'two budgets' : '${s.parts.length} budgets')),
+      );
 
   /// The bridge writes "Split 50% Groceries + Household"; said out loud that is "Half Groceries, half Household".
   String _splitLabel(SplitSuggestion s) {
@@ -105,6 +114,19 @@ class _SortScreenState extends State<SortScreen> {
             padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
             child: Text(
               'The same amount ${incoming ? 'left' : 'went into'} ${match.account} on ${monthDay(DateTime.parse(match.date))}, so this looks like your own money moving. A transfer isn’t spending.',
+              style: context.text.bodyLarge,
+            ),
+          ),
+        ),
+      if (t.statement case final s?)
+        Padding(
+          padding: const EdgeInsets.only(top: 14),
+          child: Panel(
+            padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
+            child: Text(
+              s.total == null
+                  ? 'This one covers a few budgets. The email that says how much goes to each hasn’t come yet. Wait for it, and the split will be ready here.'
+                  : 'The emailed statement says ${money(s.total!)}, not ${money(t.amount.abs())}, so there is no split to offer. Check which one is right.',
               style: context.text.bodyLarge,
             ),
           ),

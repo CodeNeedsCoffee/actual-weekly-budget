@@ -77,6 +77,7 @@ class FakeBridge {
   Map? moved; // what either person said about moving money
   String me = 'Ann';
   Map? wrapped; // the decision about last week
+  Map<String, dynamic>? rent; // a payment with an emailed statement, and what the bridge says about it
   bool nothingOver = false, transfers = false;
   int unsorted = 0;
   final sent = <String>[]; // every write, as "path body"
@@ -178,6 +179,17 @@ class FakeBridge {
           {'id': 'sav', 'name': 'Savings account'},
         ],
         'transactions': [
+          if (rent != null)
+            {
+              'id': 'rent',
+              'date': '2026-12-22',
+              'amount': -210000,
+              'payee': 'Example Apartments',
+              'account': 'Checking',
+              'accountId': 'chk',
+              'suggestion': {'categoryId': 'Rent', 'categoryName': 'Rent', 'reason': 'x'},
+              ...rent!,
+            },
           if (transfers) ...[
             {'id': 'out', 'date': '2026-12-21', 'amount': -6400, 'payee': 'Card payment', 'account': 'Checking', 'accountId': 'chk', 'transfer': {'id': 'into', 'account': 'Rewards card', 'date': '2026-12-19'}},
             {'id': 'into', 'date': '2026-12-19', 'amount': 6400, 'payee': 'Payment received', 'account': 'Rewards card', 'accountId': 'card', 'transfer': {'id': 'out', 'account': 'Checking', 'date': '2026-12-21'}},

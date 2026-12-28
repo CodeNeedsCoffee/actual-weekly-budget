@@ -2,6 +2,8 @@
   {
     "from": "billing.example.com",
     "lines": { "trash": "Trash", "water": "Water", "sewer": "Water" },
-    "other": "Rent"
+    "other": "Rent",
+    "payees": ["example apartments"],
+    "over": 100000
   }
 ]

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { cents, createStatements, parseStatement, readStatement, statementSplit } from '../src/statements.js';
+import { cents, createStatements, parseStatement, readStatement, statementSplit, statementState } from '../src/statements.js';
 import { attachedEmails, createMail } from '../src/mail.js';
 import { buildApp } from '../src/app.js';
 
@@ -77,6 +77,7 @@ test('an email file can be handed in, and Sort offers the split', async () => {
   assert.deepEqual([await post({}), await post({ eml: 'x' }), await post({ eml: eml(good) })], [400, 400, 200]);
   const inbox = (await app.inject({ method: 'GET', url: '/transactions/uncategorized', headers })).json();
   assert.equal(inbox.transactions[0].splitSuggestion.parts.length, 3);
+  assert.equal(inbox.transactions[0].statement, null);
 });
 
 test('attached emails are found, however they were attached', () => {
@@ -84,4 +85,15 @@ test('attached emails are found, however they were attached', () => {
   const mail = { type: 'multipart/mixed', childNodes: [part('1', 'text/plain'), { ...part('2', 'message/rfc822', 'a.eml'), childNodes: [part('2.1', 'message/rfc822')] }, part('3', 'application/octet-stream', 'B.EML'), part('4', 'image/png', 'x.png')] };
   assert.deepEqual(attachedEmails(mail), ['2', '3']);
   assert.deepEqual(attachedEmails(undefined), []);
+});
+
+test('a payment with a statement still to come says so, for two weeks', async () => {
+  const r = [{ ...rules[0], payees: ['Land'], over: 100000 }], s = await readStatement(eml(good), rules);
+  const state = (o, list = [], today = '2027-01-02') => statementState(pays(o), list, r, today);
+  assert.deepEqual(state({}), { state: 'waiting' });
+  assert.equal(state({}, [], '2027-01-15'), null);
+  assert.equal(state({}, [s]), null); // the split is offered instead
+  assert.deepEqual(state({ amount: -209000 }, [s]), { state: 'differs', total: 210000 });
+  assert.deepEqual(state({ date: '2027-01-30' }, [s], '2027-01-31'), { state: 'waiting' }); // last month's does not count
+  for (const other of [{ payee: 'Shop' }, { amount: -5000 }, { amount: 210000 }]) assert.equal(state(other), null);
 });

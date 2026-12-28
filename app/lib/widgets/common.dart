@@ -83,6 +83,7 @@ class ChoiceTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final under = largeText(context); // no room for the note beside the label
     final on = selected ?? false;
     final fg = strong ? context.scheme.onPrimary : context.scheme.onSurface;
     return Semantics(
@@ -108,9 +109,12 @@ class ChoiceTile extends StatelessWidget {
               child: Row(mainAxisAlignment: center ? MainAxisAlignment.center : MainAxisAlignment.start, children: [
                 Flexible(
                   fit: center ? FlexFit.loose : FlexFit.tight,
-                  child: Text(label, textAlign: center ? TextAlign.center : null, style: context.text.bodyLarge!.copyWith(color: fg, fontWeight: FontWeight.w500, height: 1.25)),
+                  child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: center ? CrossAxisAlignment.center : CrossAxisAlignment.start, children: [
+                    Text(label, textAlign: center ? TextAlign.center : null, style: context.text.bodyLarge!.copyWith(color: fg, fontWeight: FontWeight.w500, height: 1.25)),
+                    if (note != null && under) Text(note!, style: context.text.bodyMedium!.copyWith(color: fg)),
+                  ]),
                 ),
-                if (note != null) Padding(padding: const EdgeInsets.only(left: 12), child: Text(note!, style: context.text.bodyMedium!.copyWith(color: fg))),
+                if (note != null && !under) Padding(padding: const EdgeInsets.only(left: 12), child: Text(note!, style: context.text.bodyMedium!.copyWith(color: fg))),
               ]),
             ),
           ),

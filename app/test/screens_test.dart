@@ -172,6 +172,41 @@ void main() {
     expect(seen('1 of 4 sorted'), findsOneWidget);
   });
 
+  testWidgets('a payment whose statement has not come suggests waiting, and can still be filed', (t) async {
+    await start(t, text: 1.6, size: const Size(360, 740), with_: FakeBridge()..rent = {'statement': {'state': 'waiting'}});
+    await tap(t, '4 purchases to sort');
+    await tap(t, 'Wait for the email');
+    expect(bridge.sent, isEmpty);
+    expect(seen('Corner Market'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    await start(t, with_: FakeBridge()..rent = {'statement': {'state': 'waiting'}});
+    await tap(t, '4 purchases to sort');
+    expect(seen('hasn’t come yet'), findsOneWidget);
+    await tap(t, 'Rent');
+    expect(bridge.sent.single, startsWith('/transactions/rent/category'));
+  });
+
+  testWidgets('once the statement is here its split comes first, and another total is told', (t) async {
+    final parts = [
+      {'categoryId': 'Rent', 'amount': -200500},
+      {'categoryId': 'Groceries', 'amount': -5500},
+      {'categoryId': 'Shopping', 'amount': -4000},
+    ];
+    const label = r'Split Rent $2,005.00 + Groceries $55.00 + Shopping $40.00';
+    await start(t, with_: FakeBridge()..rent = {'splitSuggestion': {'label': label, 'statement': true, 'parts': parts}});
+    await tap(t, '4 purchases to sort');
+    expect(find.text('Wait for the email'), findsNothing);
+    expect(t.getTopLeft(find.text(label)).dy, lessThan(t.getTopLeft(find.text('Rent')).dy));
+    await tap(t, label);
+    expect(bridge.sent.single, contains('"amount":-200500'));
+    expect(seen('Saved to 3 budgets'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    await start(t, with_: FakeBridge()..rent = {'statement': {'state': 'differs', 'total': 211000}});
+    await tap(t, '4 purchases to sort');
+    expect(seen(r'The emailed statement says $2,110'), findsOneWidget);
+    expect(find.text('Wait for the email'), findsNothing);
+  });
+
   testWidgets('a transfer whose other side is missing asks for the account', (t) async {
     await start(t);
     await tap(t, '3 purchases to sort');

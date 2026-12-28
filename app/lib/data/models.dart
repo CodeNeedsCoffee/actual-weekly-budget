@@ -102,11 +102,13 @@ class Suggestion {
 }
 
 class SplitSuggestion {
-  SplitSuggestion({required this.label, required this.parts});
+  SplitSuggestion({required this.label, required this.parts, this.fromStatement = false});
   factory SplitSuggestion.fromJson(Map<String, dynamic> j) => SplitSuggestion(
         label: j['label'] as String,
         parts: [for (final p in j['parts'] as List) Map<String, dynamic>.from(p as Map)],
+        fromStatement: j['statement'] == true,
       );
+  final bool fromStatement; // exact amounts from an emailed statement
   final String label;
   final List<Map<String, dynamic>> parts; // sent back to the bridge as-is
 }
@@ -169,7 +171,7 @@ class TransferMatch {
 }
 
 class InboxTransaction {
-  InboxTransaction({required this.id, required this.date, required this.amount, required this.payee, required this.account, this.accountId, this.transfer, this.suggestion, this.splitSuggestion});
+  InboxTransaction({required this.id, required this.date, required this.amount, required this.payee, required this.account, this.accountId, this.transfer, this.suggestion, this.splitSuggestion, this.statement});
   factory InboxTransaction.fromJson(Map<String, dynamic> j) => InboxTransaction(
         id: j['id'] as String,
         date: j['date'] as String,
@@ -180,6 +182,7 @@ class InboxTransaction {
         transfer: j['transfer'] == null ? null : TransferMatch.fromJson(j['transfer'] as Map<String, dynamic>),
         suggestion: j['suggestion'] == null ? null : Suggestion.fromJson(j['suggestion'] as Map<String, dynamic>),
         splitSuggestion: j['splitSuggestion'] == null ? null : SplitSuggestion.fromJson(j['splitSuggestion'] as Map<String, dynamic>),
+        statement: j['statement'] == null ? null : (total: ((j['statement'] as Map)['total'] as num?)?.toInt()),
       );
   final String id, date, payee, account;
   final int amount; // cents, negative = spending
@@ -187,6 +190,7 @@ class InboxTransaction {
   final TransferMatch? transfer;
   final Suggestion? suggestion;
   final SplitSuggestion? splitSuggestion;
+  final ({int? total})? statement; // no total: its emailed statement has not come. A total: the statement says another amount
 }
 
 class BudgetCategory {

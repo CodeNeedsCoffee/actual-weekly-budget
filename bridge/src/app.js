@@ -2,7 +2,7 @@ import Fastify from 'fastify';
 import { weeklyPosition, weekInMonth, dayBefore } from './weekly.js';
 import { affordCheck } from './afford.js';
 import { suggestCategory } from './suggest.js';
-import { readStatement, statementSplit, createStatements } from './statements.js';
+import { readStatement, statementSplit, statementState, createStatements } from './statements.js';
 import { createMail } from './mail.js';
 import { splitActions, checkAmounts } from './splits.js';
 import { splitSuggestionFor } from './split_rules.js';
@@ -516,6 +516,7 @@ export function buildApp({ token, people = [{ id: 'person_1', name: '', token }]
           ...t,
           transfer: transfers.get(t.id) ?? null, // the other side, when it looks like money moved between accounts
           splitSuggestion: t.amount < 0 ? statementSplit(t, statements.list(), statementRules, cats) ?? splitSuggestionFor(t.payee, splitRules, cats) : null,
+          statement: statementState(t, statements.list(), statementRules, actual.today()),
           suggestion: name
             ? {
                 categoryId: s.categoryId,
