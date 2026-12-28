@@ -3,7 +3,7 @@ import 'package:weekly_budget/data/format.dart';
 import 'package:weekly_budget/data/models.dart';
 
 CategoryWeek budget({int allowance = 0, int spent = 0, int month = 0}) => CategoryWeek(
-    id: 'b', name: 'B', group: 'G', allowance: allowance, spentThisWeek: spent, remainingThisWeek: allowance - spent, monthRemaining: month, overspent: month < 0 ? -month : 0);
+    id: 'b', name: 'B', group: 'G', allowance: allowance, spentThisWeek: spent, remainingThisWeek: allowance - spent, monthRemaining: month, overspent: month < 0 ? -month : 0, usual: 0);
 
 void main() {
   setUp(() => clock = () => DateTime(2026, 12, 23, 8));

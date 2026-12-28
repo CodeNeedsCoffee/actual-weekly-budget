@@ -19,6 +19,7 @@ class SortScreen extends StatefulWidget {
 
 class _SortScreenState extends State<SortScreen> {
   String? _allFor; // the purchase whose full list of budgets is open
+  String? _movedFor; // the purchase that is a transfer, while its other account is picked
   AppData get _data => widget.data;
   Sorter get _sorter => _data.sorter;
 
@@ -58,7 +59,7 @@ class _SortScreenState extends State<SortScreen> {
 
   /// The likely answers: the usual one, a known split, then the budgets used most.
   List<ChoiceTile> _likely(InboxTransaction t, List<BudgetCategory> cats) {
-    final usual = t.suggestion, split = t.splitSuggestion;
+    final usual = t.suggestion, split = t.splitSuggestion, match = t.transfer;
     final often = _data.inbox.value!.frequent;
     final ids = [
       if (t.amount > 0) for (final c in cats) if (c.isIncome) c.id,
@@ -69,7 +70,8 @@ class _SortScreenState extends State<SortScreen> {
     final byId = {for (final c in cats) c.id: c.name};
     final seen = <String>{?usual?.categoryId};
     return [
-      if (usual != null) ChoiceTile(label: usual.categoryName, note: 'your usual', strong: true, onTap: () => _sorter.pick(Choice.category(usual.categoryId, usual.categoryName))),
+      if (match != null) ChoiceTile(label: 'Transfer ${t.amount > 0 ? 'from' : 'to'} ${match.account}', strong: true, onTap: () => _sorter.pick(Choice.transfer(match.account, otherId: match.id))),
+      if (usual != null) ChoiceTile(label: usual.categoryName, note: 'your usual', strong: match == null, onTap: () => _sorter.pick(Choice.category(usual.categoryId, usual.categoryName))),
       if (split != null) ChoiceTile(label: _splitLabel(split), onTap: () => _sorter.pick(Choice.split(split.parts, 'two budgets'))),
       for (final id in ids)
         if (byId.containsKey(id) && seen.add(id)) ChoiceTile(label: byId[id]!, onTap: () => _sorter.pick(Choice.category(id, byId[id]!))),
@@ -84,7 +86,9 @@ class _SortScreenState extends State<SortScreen> {
 
   Widget _question(BuildContext context, InboxTransaction t) {
     final cats = _data.categories.value!.where((c) => t.amount > 0 || !c.isIncome).toList();
-    final all = _allFor == t.id;
+    final all = _allFor == t.id, moved = _movedFor == t.id;
+    final accounts = [for (final a in _data.inbox.value!.accounts) if (a.id != t.accountId) a];
+    final match = t.transfer;
     final muted = context.text.bodyMedium!.copyWith(color: context.scheme.onSurfaceVariant);
     final incoming = t.amount > 0;
     return ListView(key: ValueKey(t.id), physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.fromLTRB(20, 2, 20, 16), children: [
@@ -93,21 +97,68 @@ class _SortScreenState extends State<SortScreen> {
       Text(shopName(t.payee), maxLines: 3, overflow: TextOverflow.ellipsis, style: context.text.headlineSmall),
       Text(incoming ? '+${money(t.amount)}' : money(t.amount.abs()), style: context.text.displaySmall!.copyWith(color: incoming ? context.tones.good : null)),
       Text('${pastDay(DateTime.parse(t.date))}${t.account.isEmpty ? '' : ', ${incoming ? 'into' : 'from'} ${t.account}'}', style: muted),
+      if (match != null && !moved)
+        Padding(
+          padding: const EdgeInsets.only(top: 14),
+          child: Panel(
+            padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
+            child: Text(
+              'The same amount ${incoming ? 'left' : 'went into'} ${match.account} on ${monthDay(DateTime.parse(match.date))}, so this looks like your own money moving. A transfer isn’t spending.',
+              style: context.text.bodyLarge,
+            ),
+          ),
+        ),
       const SizedBox(height: 20),
-      Semantics(header: true, child: Text(incoming ? 'What is this money?' : 'What was this for?', style: context.text.titleMedium)),
+      Semantics(
+        header: true,
+        child: Text(
+          moved
+              ? incoming
+                  ? 'Which account did it come from?'
+                  : 'Which account did it go to?'
+              : incoming
+                  ? 'What is this money?'
+                  : 'What was this for?',
+          style: context.text.titleMedium,
+        ),
+      ),
       const SizedBox(height: 12),
-      if (all)
-        TileGrid(tiles: [
-          for (final c in [...cats]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase())))
-            ChoiceTile(label: c.name, onTap: () => _sorter.pick(Choice.category(c.id, c.name))),
-        ])
+      if (moved) ...[
+        for (final a in accounts)
+          Padding(padding: const EdgeInsets.only(bottom: 8), child: ChoiceTile(label: a.name, onTap: () => _sorter.pick(Choice.transfer(a.name, accountId: a.id)))),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Text('The other side isn’t here yet, so it is added for you. When your bank sends it, the two become one.', style: muted),
+        ),
+      ] else if (all)
+        for (final (group, list) in _grouped(cats)) ...[
+          Padding(
+            padding: const EdgeInsets.only(top: 12, bottom: 8),
+            child: Semantics(header: true, child: Text(group, style: context.text.titleMedium)),
+          ),
+          TileGrid(tiles: [for (final c in list) ChoiceTile(label: c.name, onTap: () => _sorter.pick(Choice.category(c.id, c.name)))]),
+        ]
       else
         for (final o in _likely(t, cats)) Padding(padding: const EdgeInsets.only(bottom: 8), child: o),
       Wrap(alignment: WrapAlignment.spaceAround, children: [
-        TextButton(onPressed: () => setState(() => _allFor = all ? null : t.id), child: Text(all ? 'Show fewer' : 'Something else')),
+        if (moved)
+          TextButton(onPressed: () => setState(() => _movedFor = null), child: const Text('It’s not a transfer'))
+        else ...[
+          TextButton(onPressed: () => setState(() => _allFor = all ? null : t.id), child: Text(all ? 'Show fewer' : 'Something else')),
+          if (match == null && accounts.isNotEmpty) TextButton(onPressed: () => setState(() => _movedFor = t.id), child: const Text('It’s a transfer')),
+        ],
         TextButton(onPressed: _sorter.skip, child: const Text('Skip for now')),
       ]),
     ]);
+  }
+
+  /// Under the same headings, and in the same order, as in Actual.
+  static List<(String, List<BudgetCategory>)> _grouped(List<BudgetCategory> cats) {
+    final by = <String, List<BudgetCategory>>{};
+    for (final c in cats) {
+      (by[c.group] ??= []).add(c);
+    }
+    return [for (final e in by.entries) (e.key, e.value)];
   }
 
   /// What happened to the last purchase, with Undo. It stays until the next one, so there is no rush.
@@ -116,7 +167,11 @@ class _SortScreenState extends State<SortScreen> {
     final text = _sorter.problem ??
         (last!.choice == null
             ? 'Skipped'
-            : _sorter.isSaved(last.item)
+            : last.choice!.isTransfer
+                ? _sorter.isSaved(last.item)
+                    ? 'Saved as a transfer'
+                    : 'Saving as a transfer…'
+                : _sorter.isSaved(last.item)
                 ? 'Saved to ${last.choice!.label}'
                 : 'Saving to ${last.choice!.label}…');
     final fg = context.scheme.onInverseSurface;

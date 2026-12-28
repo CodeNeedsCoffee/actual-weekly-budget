@@ -110,13 +110,13 @@ class _AffordScreenState extends State<AffordScreen> {
         : switch (afford(cents, b)) {
             Verdict.yes => (
                 'Yes',
-                'You would still have ${dollars(b.remainingThisWeek - cents)} for ${b.name} until ${weekday(w.end)}.',
+                'You would still have ${dollars(b.remainingThisWeek - cents)} for ${b.name} ${b.monthly ? 'in $month' : 'until ${weekday(w.end)}'}.',
                 context.tones.goodPanel,
                 context.tones.good,
               ),
             Verdict.tight => (
                 'Yes, but',
-                'It puts you ${dollarsUp(b.remainingThisWeek - cents)} over this week. You would have ${dollars(b.monthRemaining - cents)} left for $month.',
+                'It puts you ${dollarsUp(b.remainingThisWeek - cents)} over this week, and next week starts that much lower. You would have ${dollars(b.monthRemaining - cents)} left for $month.',
                 context.tones.carefulPanel,
                 context.tones.careful,
               ),

@@ -17,9 +17,25 @@ class FakeReminders implements Reminders {
   Future<void> cancel() async {
     at = null;
   }
+
+  DateTime? weekly;
+  @override
+  Future<bool> scheduleWeekly(DateTime first, {bool ask = true}) async {
+    weekly = first;
+    return true;
+  }
+
+  @override
+  Future<void> cancelWeekly() async {
+    weekly = null;
+  }
 }
 
-Map cat(String n, String g, int allow, int spent, int month) => {
+Map cat(String n, String g, int allow, int spent, int month, {int carry = 0, int older = 0, bool monthly = false}) => {
+  'usual': allow - carry,
+  'carry': carry,
+  'older': older,
+  'pace': monthly ? 'monthly' : 'weekly',
   'id': n,
   'name': n,
   'group': g,
@@ -30,12 +46,12 @@ Map cat(String n, String g, int allow, int spent, int month) => {
   'overspent': month < 0 ? -month : 0,
 };
 final cats = [
-  cat('Rent', 'Home', 0, 0, 0),
-  cat('Electric', 'Home', 2200, 0, 4400),
+  cat('Rent', 'Home', 0, 0, 0, monthly: true),
+  cat('Electric', 'Home', 2200, 0, 2200, monthly: true),
   cat('Internet', 'Home', 0, 0, 0),
   cat('Household items', 'Home', 3400, 5210, 1890),
   cat('Groceries', 'Food', 14200, 8635, 21400),
-  cat('Eating out', 'Food', 6000, 4875, 7100),
+  cat('Eating out', 'Food', 6000, 4875, 7100, carry: -4500, older: -20000),
   cat('Coffee', 'Food', 1800, 1450, 2300),
   cat('Shopping', 'Everyday', 0, 6420, -38215),
   cat('Gas', 'Everyday', 4500, 1200, 8100),
@@ -57,6 +73,9 @@ class FakeBridge {
   String? conflictNow; // set: someone else was first, and it is now here
   Map? moved; // what either person said about moving money
   String me = 'Ann';
+  Map? wrapped; // the decision about last week
+  bool nothingOver = false, transfers = false;
+  int unsorted = 0;
   final sent = <String>[]; // every write, as "path body"
   List path() {
     final ev = {
@@ -88,6 +107,13 @@ class FakeBridge {
     final u = r.url;
     if (r.method == 'POST') {
       sent.add('${u.path} ${r.body}');
+      if (u.path == '/wrap/apply') {
+        final total = ((jsonDecode(r.body) as Map)['moves'] as List).fold<int>(0, (s, m) => s + ((m as Map)['amount'] as int));
+        wrapped = {'how': 'moved', 'by': me, 'total': total, 'logId': 'wrap'};
+        return {'ok': true, 'logId': 'wrap'};
+      }
+      if (u.path == '/wrap/leave') wrapped = (jsonDecode(r.body) as Map)['again'] == true ? null : {'how': 'left', 'by': me};
+      if (u.path.endsWith('revert') && (jsonDecode(r.body) as Map)['id'] == 'wrap') wrapped = null;
       if (u.path.endsWith('/apply')) {
         final k = u.path.split('/')[1];
         applied.add(k);
@@ -107,6 +133,26 @@ class FakeBridge {
     return switch (u.path) {
       '/health' => {'ok': true, 'apiClientVersion': '1', 'name': me},
       '/weekly' => {'date': '2026-12-23', 'categories': cats},
+      '/wrap' => () {
+        final covered = wrapped?['total'] as int? ?? 0;
+        return {
+          'from': '2026-12-13',
+          'to': '2026-12-19',
+          'over': [
+            if (!nothingOver && covered < 4500) {'id': 'Eating out', 'name': 'Eating out', 'amount': 4500 - covered, 'usual': 10500},
+          ],
+          'left': [
+            if (covered < 4500) {'id': 'Groceries', 'name': 'Groceries', 'amount': 4500 - covered, 'usual': 9700, 'savings': false},
+            {'id': 'Gas', 'name': 'Gas', 'amount': 2000, 'usual': 2500, 'savings': false},
+            {'id': 'Savings', 'name': 'Savings', 'amount': 15000, 'usual': 0, 'savings': true},
+          ],
+          'suggested': [
+            if (!nothingOver && covered < 4500) {'fromId': 'Groceries', 'toId': 'Eating out', 'amount': 4500 - covered},
+          ],
+          'unsorted': unsorted,
+          'decision': wrapped,
+        };
+      }(),
       '/categories' => {
         'categories': [
           for (final c in cats) {...c, 'isIncome': false},
@@ -115,9 +161,19 @@ class FakeBridge {
       },
       '/transactions/uncategorized' => {
         'frequent': ['Groceries', 'Eating out', 'Coffee', 'Gas', 'Household items', 'Shopping'],
+        'accounts': [
+          {'id': 'chk', 'name': 'Checking'},
+          {'id': 'card', 'name': 'Rewards card'},
+          {'id': 'sav', 'name': 'Savings account'},
+        ],
         'transactions': [
+          if (transfers) ...[
+            {'id': 'out', 'date': '2026-12-21', 'amount': -6400, 'payee': 'Card payment', 'account': 'Checking', 'accountId': 'chk', 'transfer': {'id': 'into', 'account': 'Rewards card', 'date': '2026-12-19'}},
+            {'id': 'into', 'date': '2026-12-19', 'amount': 6400, 'payee': 'Payment received', 'account': 'Rewards card', 'accountId': 'card', 'transfer': {'id': 'out', 'account': 'Checking', 'date': '2026-12-21'}},
+          ],
           {
             'id': '1',
+            'accountId': 'chk',
             'date': '2026-12-21',
             'amount': -6418,
             'payee': 'SQ *CORNER MARKET #0412',

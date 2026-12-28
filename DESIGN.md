@@ -59,7 +59,7 @@ Material's teal scheme (`ColorScheme.fromSeed(Colors.teal)`) in light and dark, 
 - **Careful:** amber. Nearly used up, or something to do soon.
 - **Over:** red. Past the limit, or not working.
 
-Each has a text color and a panel color, and a dark version of both. Use `context.tones` and `context.scheme`, never a hex value in a screen.
+Each has a text color and a panel color, and a dark version of both. Dark mode's surfaces are a charcoal green-gray, set in `theme.dart` a few steps above Material's near-black. Use `context.tones` and `context.scheme`, never a hex value in a screen.
 
 **The Quiet Row Rule.** A budget that is fine gets no color on its number. Color means something to notice.
 
@@ -67,7 +67,7 @@ Each has a text color and a panel color, and a dark version of both. Use `contex
 Roboto through the Material roles, a step larger than Material's defaults. Headlines are sentences ("Money left in 6 of 8 budgets"), at most one per screen. Amounts in lists use tabular figures.
 
 ## Layout
-One column with 20 dp edges and 8 dp between related tiles. The main button sits at the bottom, within thumb reach. Two-column tiles become one column when text is set very large.
+One column with 20 dp edges and 8 dp between related tiles. The main button sits at the bottom, within thumb reach. The usual amount of a week, what earlier weeks left or went over by, and what was spent are listed on a budget's own page, not in the list. Two-column tiles become one column when text is set very large.
 
 ## Elevation & Depth
 Flat. Panels are tonal (`surfaceContainer`), without shadows.
@@ -78,6 +78,7 @@ Buttons are pills, tiles 16 dp, panels 20 dp, the answer 24 dp.
 ## Components
 - **Choice tile:** 56 dp or taller. Solid teal for the usual answer, outlined when selected.
 - **Meter:** how much is used, 6 dp in lists and 16 dp on its own.
+- **Group heading:** the headings and order from Actual on This week and in Sort's full list. It folds its budgets away and stays folded on that phone; folded, it says how many are over or what is left.
 - **To-do strip:** one line and an arrow, teal or amber, only on This week.
 - **Answer panel:** "Yes", "Yes, but" or "Better not", then one sentence. It stays above the keyboard.
 - **Undo bar:** stays until the next purchase, not on a timer.

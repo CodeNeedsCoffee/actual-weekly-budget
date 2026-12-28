@@ -22,11 +22,12 @@ Actual plans by the month. Weekly Grind turns that into what is left this week, 
 
 ## Capabilities and Constraints
 - Weeks run Sunday to Saturday and end early when the month does.
+- What a week leaves or goes over by is carried into the next one in full, unless the Weekly wrap-up covers it. Bills and savings are counted by the month.
 - Money is moved between budgets, never between real accounts. Text must not suggest otherwise.
 - Every change to the budget is previewed as a question first and can be undone.
 - Suggestions are never applied by themselves.
 - Amounts never appear in notifications or in files that are not encrypted.
-- Terms: Sort (not inbox), Coming up (not forecast), cushion (not buffer), Monthly tidy-up (not month end or rebalance), over (not overspent), purchase (not transaction). "Bridge" appears only where someone sets up the server.
+- Terms: Sort (not inbox), Coming up (not forecast), cushion (not buffer), Monthly tidy-up (not month end or rebalance), Weekly wrap-up (cover, carry over), over (not overspent), purchase (not transaction). "Bridge" appears only where someone sets up the server.
 - iOS code is generated but has never been run. Undecided: whether iPhone matters.
 
 ## Brand Commitments

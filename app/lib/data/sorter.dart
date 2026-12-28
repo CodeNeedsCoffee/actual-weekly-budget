@@ -4,10 +4,15 @@ import 'bridge_client.dart';
 import 'format.dart';
 import 'models.dart';
 
-/// Where a purchase goes: one category, or a split.
+/// Where a purchase goes: one category, a split, or nowhere because the money only changed accounts.
 class Choice {
-  const Choice.category(String this.categoryId, this.label) : parts = null;
-  const Choice.split(List<Map<String, dynamic>> this.parts, this.label) : categoryId = null;
+  const Choice.category(String this.categoryId, this.label) : parts = null, otherId = null, accountId = null;
+  const Choice.split(List<Map<String, dynamic>> this.parts, this.label) : categoryId = null, otherId = null, accountId = null;
+
+  /// Linked to its other side ([otherId]), or to an account where that has not shown up yet.
+  const Choice.transfer(this.label, {this.otherId, this.accountId}) : categoryId = null, parts = null;
+  final String? otherId, accountId;
+  bool get isTransfer => otherId != null || accountId != null;
   final String? categoryId;
   final List<Map<String, dynamic>>? parts;
   final String label;
@@ -31,6 +36,7 @@ class Sorter extends ChangeNotifier {
   String? problem;
 
   final _want = <String, Choice>{}; // what the person chose
+  final _pairs = <String, InboxTransaction>{}; // the other side of a transfer, settled along with it
   final _saved = <String, Choice>{}; // what the server has
   Future<void> _tail = Future.value();
   int _waiting = 0;
@@ -44,7 +50,8 @@ class Sorter extends ChangeNotifier {
 
   /// Takes in a fresh list without losing the place: what is being looked at stays in front.
   void update(List<InboxTransaction> fresh) {
-    final open = {for (final t in fresh) if (!_want.containsKey(t.id)) t.id: t};
+    final settled = {for (final p in _pairs.values) p.id};
+    final open = {for (final t in fresh) if (!_want.containsKey(t.id) && !settled.contains(t.id)) t.id: t};
     if (queue.isEmpty) log = []; // a finished round starts over, skipped ones included
     for (final s in log) {
       open.remove(s.item.id);
@@ -61,6 +68,12 @@ class Sorter extends ChangeNotifier {
     problem = null;
     log.add(SortStep(t, c));
     if (c != null) {
+      if (c.otherId != null) {
+        final other = queue.where((x) => x.id == c.otherId).firstOrNull ?? log.where((s) => s.item.id == c.otherId).firstOrNull?.item;
+        if (other != null) _pairs[t.id] = other;
+        queue.removeWhere((x) => x.id == c.otherId);
+        log.removeWhere((s) => s.item.id == c.otherId); // skipped earlier
+      }
       _want[t.id] = c;
       _settle(t);
     }
@@ -72,6 +85,8 @@ class Sorter extends ChangeNotifier {
     final last = log.removeLast();
     problem = null;
     queue.insert(0, last.item);
+    final other = _pairs.remove(last.item.id);
+    if (other != null) queue.insert(1, other);
     if (last.choice != null) {
       _want.remove(last.item.id);
       _settle(last.item);
@@ -108,7 +123,7 @@ class Sorter extends ChangeNotifier {
     try {
       if (has != null) {
         try {
-          await _client.uncategorize(t.id, categoryId: has.categoryId);
+          await _client.uncategorize(t.id, categoryId: has.categoryId, transfer: has.isTransfer);
         } on BridgeConflict {
           return _leave(t, '${shopName(t.payee)} was changed on another phone, so it stays as it is now.');
         }
@@ -117,7 +132,11 @@ class Sorter extends ChangeNotifier {
       }
       final want = _want[t.id];
       if (want == null) return;
-      await (want.parts == null ? _client.setCategory(t.id, want.categoryId!) : _client.split(t.id, want.parts!));
+      await (want.isTransfer
+          ? _client.transfer(t.id, otherId: want.otherId, accountId: want.accountId)
+          : want.parts == null
+              ? _client.setCategory(t.id, want.categoryId!)
+              : _client.split(t.id, want.parts!));
       _saved[t.id] = want;
       _changed = true;
     } on BridgeConflict catch (e) {
@@ -131,10 +150,12 @@ class Sorter extends ChangeNotifier {
       if (still != null) {
         _want[t.id] = still;
         log.add(SortStep(t, still));
-        problem = '${shopName(t.payee)} is still in ${still.label}. $why.';
+        problem = still.isTransfer ? '${shopName(t.payee)} is still a transfer. $why.' : '${shopName(t.payee)} is still in ${still.label}. $why.';
       } else {
         _want.remove(t.id);
         queue.add(t);
+        final other = _pairs.remove(t.id);
+        if (other != null) queue.add(other);
         problem = '${shopName(t.payee)} wasn’t saved, so it’s back in the list. $why.';
       }
     }
@@ -145,6 +166,7 @@ class Sorter extends ChangeNotifier {
     _failed = _changed = true; // read both lists again
     _saved.remove(t.id);
     _want.remove(t.id);
+    _pairs.remove(t.id); // comes back with the next list if it is still open
     queue.removeWhere((x) => x.id == t.id);
     log.removeWhere((s) => s.item.id == t.id);
     problem = why;

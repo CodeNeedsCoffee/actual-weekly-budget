@@ -8,7 +8,7 @@ import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/states.dart';
 
-/// Every change the monthly tidy-up made, each with a way back.
+/// Every change the wrap-up and the tidy-up made, each with a way back.
 class HistoryScreen extends StatefulWidget {
   const HistoryScreen({super.key, required this.data});
   final AppData data;
@@ -22,6 +22,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
   static String _name(BalanceLogEntry e) => switch (e.kind) {
         'apply' => 'Used ${dollars(e.total)} of extra income',
         'rebalance' => 'Moved ${dollars(e.total)} to catch up',
+        'wrap' => 'Covered ${dollars(e.total)} from last week',
         'sweep' => 'Added ${dollars(e.total)} to Savings',
         _ => 'Marked ${dollars(e.total)} of extra income as used',
       };
@@ -31,7 +32,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
       context: context,
       builder: (dialog) => AlertDialog(
         title: const Text('Undo this change?'),
-        content: Text(e.kind == 'manual' ? 'The tidy-up will offer this money again.' : 'Your budgets go back to how they were before it.', style: context.text.bodyLarge),
+        content: Text(e.kind == 'manual' ? 'The tidy-up will offer this money again.' : e.kind == 'wrap' ? 'The money goes back to the budgets it came from.' : 'Your budgets go back to how they were before it.', style: context.text.bodyLarge),
         actions: [
           TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('Keep it')),
           FilledButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('Undo')),
@@ -64,7 +65,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
             builder: (context, entries) => Refreshable(
               data: widget.data,
               child: ListView(physics: const AlwaysScrollableScrollPhysics(), children: entries.isEmpty
-                ? [Padding(padding: const EdgeInsets.all(32), child: Text('Changes from the monthly tidy-up show up here.', textAlign: TextAlign.center, style: context.text.bodyLarge))]
+                ? [Padding(padding: const EdgeInsets.all(32), child: Text('Changes from the weekly wrap-up and the monthly tidy-up show up here.', textAlign: TextAlign.center, style: context.text.bodyLarge))]
                 : [
                     for (final e in entries)
                       ListTile(

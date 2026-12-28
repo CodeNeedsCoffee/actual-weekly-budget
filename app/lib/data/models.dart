@@ -8,6 +8,10 @@ class CategoryWeek {
     required this.remainingThisWeek,
     required this.monthRemaining,
     required this.overspent,
+    required this.usual,
+    this.carry = 0,
+    this.older = 0,
+    this.monthly = false,
   });
 
   factory CategoryWeek.fromJson(Map<String, dynamic> j) => CategoryWeek(
@@ -19,12 +23,29 @@ class CategoryWeek {
         remainingThisWeek: j['remainingThisWeek'] as int,
         monthRemaining: j['monthRemaining'] as int,
         overspent: j['overspent'] as int,
+        usual: j['usual'] as int? ?? j['allowance'] as int,
+        carry: j['carry'] as int? ?? 0,
+        older: j['older'] as int? ?? 0,
+        monthly: j['pace'] == 'monthly',
       );
 
   bool get active => allowance != 0 || spentThisWeek != 0 || overspent != 0;
 
   final String id, name, group;
   final int allowance, spentThisWeek, remainingThisWeek, monthRemaining, overspent; // cents
+  final int usual; // what a week normally gets
+  final int carry; // what earlier weeks left (+) or went over by (-), already in [allowance]
+  final int older; // from before the weekly budgets began, and in none of the numbers above when negative
+  final bool monthly; // a bill or savings: only the month counts, and [remainingThisWeek] is all of it
+}
+
+/// Budgets under the heading they have in Actual.
+class BudgetGroup {
+  BudgetGroup(this.name, this.budgets);
+  final String name;
+  final List<CategoryWeek> budgets;
+  int get over => budgets.where((b) => b.remainingThisWeek <= -100).length;
+  int get left => budgets.fold(0, (s, b) => s + (b.remainingThisWeek > 0 ? b.remainingThisWeek : 0));
 }
 
 /// This week's budgets, and the day they run until.
@@ -48,6 +69,15 @@ class WeekView {
 
   /// Budgets with something going on this week: the most over first, then the least left.
   List<CategoryWeek> get active => budgets.where((b) => b.active).toList()..sort((a, b) => a.remainingThisWeek.compareTo(b.remainingThisWeek));
+  /// The same headings and order as in Actual.
+  late final List<BudgetGroup> groups = () {
+    final by = <String, List<CategoryWeek>>{};
+    for (final b in budgets) {
+      (by[b.group] ??= []).add(b);
+    }
+    return [for (final e in by.entries) BudgetGroup(e.key, e.value)];
+  }();
+
   List<CategoryWeek> get quiet => budgets.where((b) => !b.active).toList();
 }
 
@@ -83,28 +113,41 @@ class SplitSuggestion {
 
 /// Purchases waiting to be sorted, and the categories used most, likeliest first.
 class Inbox {
-  Inbox({required this.items, required this.frequent});
+  Inbox({required this.items, required this.frequent, this.accounts = const []});
   factory Inbox.fromJson(Map<String, dynamic> j) => Inbox(
         items: [for (final t in j['transactions'] as List) InboxTransaction.fromJson(t as Map<String, dynamic>)],
         frequent: [for (final id in (j['frequent'] as List?) ?? const []) id as String],
+        accounts: [for (final a in (j['accounts'] as List?) ?? const []) (id: (a as Map)['id'] as String, name: a['name'] as String)],
       );
+  final List<({String id, String name})> accounts; // where a transfer can go
   final List<InboxTransaction> items;
   final List<String> frequent;
 }
 
+/// The other side of money that seems to have moved between two accounts.
+class TransferMatch {
+  TransferMatch({required this.id, required this.account, required this.date});
+  factory TransferMatch.fromJson(Map<String, dynamic> j) => TransferMatch(id: j['id'] as String, account: j['account'] as String, date: j['date'] as String);
+  final String id, account, date;
+}
+
 class InboxTransaction {
-  InboxTransaction({required this.id, required this.date, required this.amount, required this.payee, required this.account, this.suggestion, this.splitSuggestion});
+  InboxTransaction({required this.id, required this.date, required this.amount, required this.payee, required this.account, this.accountId, this.transfer, this.suggestion, this.splitSuggestion});
   factory InboxTransaction.fromJson(Map<String, dynamic> j) => InboxTransaction(
         id: j['id'] as String,
         date: j['date'] as String,
         amount: j['amount'] as int,
         payee: j['payee'] as String,
         account: (j['account'] ?? '') as String,
+        accountId: j['accountId'] as String?,
+        transfer: j['transfer'] == null ? null : TransferMatch.fromJson(j['transfer'] as Map<String, dynamic>),
         suggestion: j['suggestion'] == null ? null : Suggestion.fromJson(j['suggestion'] as Map<String, dynamic>),
         splitSuggestion: j['splitSuggestion'] == null ? null : SplitSuggestion.fromJson(j['splitSuggestion'] as Map<String, dynamic>),
       );
   final String id, date, payee, account;
   final int amount; // cents, negative = spending
+  final String? accountId;
+  final TransferMatch? transfer;
   final Suggestion? suggestion;
   final SplitSuggestion? splitSuggestion;
 }
@@ -230,6 +273,76 @@ class Payoff {
   final int cardOwed, safeNow, safeTotal, afterIncome, incomeLateDays;
 }
 
+/// A budget in the weekly wrap-up: what it went over by, or had left, last week.
+class WrapBudget {
+  WrapBudget({required this.id, required this.name, required this.amount, required this.usual, this.savings = false});
+  factory WrapBudget.fromJson(Map<String, dynamic> j) =>
+      WrapBudget(id: j['id'] as String, name: j['name'] as String, amount: j['amount'] as int, usual: j['usual'] as int, savings: j['savings'] as bool? ?? false);
+  final String id, name;
+  final int amount, usual; // cents; usual is what this week normally gets
+  final bool savings;
+}
+
+/// What was decided about last week, and by whom.
+class WrapDecision {
+  WrapDecision({required this.moved, required this.by, this.logId, this.total = 0});
+  factory WrapDecision.fromJson(Map<String, dynamic> j) =>
+      WrapDecision(moved: j['how'] == 'moved', by: j['by'] as String? ?? '', logId: j['logId'] as String?, total: j['total'] as int? ?? 0);
+  final bool moved; // false: carried over as it was
+  final String by;
+  final String? logId;
+  final int total;
+}
+
+/// Last week, ready to be settled.
+class WeekWrap {
+  WeekWrap({required this.to, required this.over, required this.left, required this.suggested, required this.unsorted, this.decision});
+  factory WeekWrap.fromJson(Map<String, dynamic> j) => WeekWrap(
+        to: j['to'] as String,
+        over: [for (final b in j['over'] as List) WrapBudget.fromJson(b as Map<String, dynamic>)],
+        left: [for (final b in j['left'] as List) WrapBudget.fromJson(b as Map<String, dynamic>)],
+        suggested: CoverPlan.of([for (final m in j['suggested'] as List) (from: (m as Map)['fromId'] as String, to: m['toId'] as String, amount: m['amount'] as int)]),
+        unsorted: j['unsorted'] as int,
+        decision: j['decision'] == null ? null : WrapDecision.fromJson(j['decision'] as Map<String, dynamic>),
+      );
+  final String to; // its last day
+  final List<WrapBudget> over, left;
+  final CoverPlan suggested;
+  final int unsorted;
+  final WrapDecision? decision;
+
+  int get totalOver => over.fold(0, (s, b) => s + b.amount);
+
+  /// Something to ask about that nobody has answered.
+  bool get waiting => decision == null && over.isNotEmpty;
+
+  /// Changes when the numbers do, so a plan made for other numbers is not kept.
+  String get key => [to, for (final b in over.followedBy(left)) '${b.id}:${b.amount}'].join('|');
+}
+
+/// How much each budget gives to each one that went over. Never changed in place.
+class CoverPlan {
+  const CoverPlan._(this._by);
+  factory CoverPlan.of(Iterable<({String from, String to, int amount})> moves) {
+    final by = <String, Map<String, int>>{};
+    for (final m in moves) {
+      (by[m.to] ??= {})[m.from] = m.amount;
+    }
+    return CoverPlan._(by);
+  }
+  final Map<String, Map<String, int>> _by; // over budget -> source -> cents
+
+  Map<String, int> into(String to) => _by[to] ?? const {};
+  int covered(String to) => into(to).values.fold(0, (a, b) => a + b);
+  int given(String from) => _by.values.fold(0, (s, m) => s + (m[from] ?? 0));
+  int get total => _by.keys.fold(0, (s, to) => s + covered(to));
+  CoverPlan having(String to, Map<String, int> sources) => CoverPlan._({..._by, to: {for (final e in sources.entries) if (e.value > 0) e.key: e.value}});
+  List<Map<String, Object>> get moves => [
+        for (final t in _by.entries)
+          for (final f in t.value.entries) {'fromId': f.key, 'toId': t.key, 'amount': f.value},
+      ];
+}
+
 /// What the monthly tidy-up can do right now.
 class TidyPlan {
   TidyPlan({required this.extra, required this.spare, required this.sweep, required this.recovery});
@@ -285,7 +398,7 @@ class BalanceLogEntry {
         id: j['id'] as String,
         at: j['at'] as String,
         kind: j['kind'] as String,
-        total: (j['kind'] == 'rebalance' || j['kind'] == 'sweep')
+        total: (j['kind'] == 'rebalance' || j['kind'] == 'sweep' || j['kind'] == 'wrap')
             ? (j['moved'] as int? ?? 0)
             : (j['used'] as Map).values.fold<int>(0, (s, v) => s + (v as int)),
         cells: j['cells'] as int,

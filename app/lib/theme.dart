@@ -16,12 +16,12 @@ class Tones extends ThemeExtension<Tones> {
   );
   static const dark = Tones(
     good: Color(0xFF82D5C8),
-    goodPanel: Color(0xFF1D3B36),
+    goodPanel: Color(0xFF23483F),
     careful: Color(0xFFF5BC6F),
-    carefulPanel: Color(0xFF4A3512),
+    carefulPanel: Color(0xFF553F1A),
     over: Color(0xFFFFB4AB),
-    overPanel: Color(0xFF55201B),
-    track: Color(0xFF2F3634),
+    overPanel: Color(0xFF5E2A24),
+    track: Color(0xFF414C49),
   );
 
   @override
@@ -47,7 +47,23 @@ extension ThemeX on BuildContext {
 }
 
 ThemeData appTheme(Brightness brightness) {
-  final scheme = ColorScheme.fromSeed(seedColor: Colors.teal, brightness: brightness);
+  var scheme = ColorScheme.fromSeed(seedColor: Colors.teal, brightness: brightness);
+  // Material's dark surfaces are close to black. These are the same green-gray, a few steps up, so panels and
+  // text sit in a softer room.
+  if (brightness == Brightness.dark) {
+    scheme = scheme.copyWith(
+      surface: const Color(0xFF1C2422),
+      surfaceDim: const Color(0xFF1C2422),
+      surfaceBright: const Color(0xFF434C49),
+      surfaceContainerLowest: const Color(0xFF161D1B),
+      surfaceContainerLow: const Color(0xFF232C29),
+      surfaceContainer: const Color(0xFF293330),
+      surfaceContainerHigh: const Color(0xFF323D39),
+      surfaceContainerHighest: const Color(0xFF3C4844),
+      secondaryContainer: const Color(0xFF3A5651),
+      outlineVariant: const Color(0xFF4A5653),
+    );
+  }
   final base = ThemeData(colorScheme: scheme, useMaterial3: true);
   // Read at arm's length in a shop, so everything sits a step above Material's sizes.
   final text = base.textTheme.copyWith(

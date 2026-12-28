@@ -171,9 +171,14 @@ class BridgeClient {
   Future<void> split(String transactionId, List<Map<String, dynamic>> parts) =>
       _post('/transactions/$transactionId/split', {'parts': parts}, timeout: const Duration(seconds: 30), conflict: 'That purchase was already split');
 
-  /// Undoes [setCategory] or [split]. Refused when the purchase was changed somewhere else since.
-  Future<void> uncategorize(String transactionId, {String? categoryId}) => _post(
-      '/transactions/$transactionId/uncategorize', categoryId == null ? {'split': true} : {'categoryId': categoryId},
+  /// Money between two accounts: links it to its other side, or has a missing side made in [accountId].
+  Future<void> transfer(String transactionId, {String? otherId, String? accountId}) => _post(
+      '/transactions/$transactionId/transfer', {'otherId': ?otherId, 'accountId': ?accountId},
+      timeout: const Duration(seconds: 30), conflict: 'That was already sorted');
+
+  /// Undoes [setCategory], [split] or [transfer]. Refused when the purchase was changed somewhere else since.
+  Future<void> uncategorize(String transactionId, {String? categoryId, bool transfer = false}) => _post(
+      '/transactions/$transactionId/uncategorize', transfer ? {'transfer': true} : categoryId == null ? {'split': true} : {'categoryId': categoryId},
       timeout: const Duration(seconds: 30), conflict: 'It was changed somewhere else since');
 
   Future<({List<AccountSync> accounts, int everyHours})> syncStatus() async {
@@ -220,6 +225,18 @@ class BridgeClient {
     final json = await _post('/rebalance/apply', {'id': p.id, 'from': p.from, 'to': p.to, 'includeSavings': p.includeSavings});
     return json['logId'] as String?;
   }
+
+  Future<WeekWrap> wrap() async => WeekWrap.fromJson(await _getJson('/wrap'));
+
+  /// Covers what last week went over by. Returns the entry that undoes it.
+  Future<String?> applyWrap(WeekWrap w, CoverPlan plan) async => (await _post('/wrap/apply', {'to': w.to, 'moves': plan.moves}))['logId'] as String?;
+
+  /// Carries last week over as it is, or with [again] takes that back.
+  Future<void> leaveWrap(WeekWrap w, {bool again = false}) => _post('/wrap/leave', {'to': w.to, if (again) 'again': true}, timeout: const Duration(seconds: 30));
+
+  /// Counts a budget by the week, or like a bill by the month. For everyone in the household.
+  Future<void> setPace(String budgetId, {required bool monthly}) =>
+      _post('/budgets/$budgetId/pace', {'pace': monthly ? 'monthly' : 'weekly'}, timeout: const Duration(seconds: 30));
 
   Future<SweepProposal> sweepProposal({int? amount}) async =>
       SweepProposal.fromJson(await _getJson('/sweep/proposal${amount == null ? '' : '?amount=$amount'}'));

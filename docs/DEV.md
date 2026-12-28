@@ -70,7 +70,7 @@ Moves free budget into the Savings category. "Free" is spare balance left after 
 `GET /recovery?from=` (defaults to `balancingFrom`) returns, per month from `from` to the current month, the running overspend, the extra income received and the amount applied, plus totals: `poolRemaining` (extra income not yet used), `overspentNow`, and `leftToRecover` (what is still overspent after the unused extra income is counted). The current month's extra income is not counted until the month ends. The app shows the totals at the end of the Monthly tidy-up.
 
 ## App behaviour
-- Four tabs: This week, Sort, Coming up, More (Monthly tidy-up, Bank accounts, Undo a past change, Settings). `AppData` holds everything loaded, so a change on one screen reaches the others.
+- Four tabs: This week, Sort, Coming up, More (Weekly wrap-up, Monthly tidy-up, Bank accounts, Undo a past change, Settings). `AppData` holds everything loaded, so a change on one screen reaches the others.
 - The app opens straight into the tabs when an address and token are saved (Settings > Connect to another server clears them).
 - Reads are saved on the phone. This week and Coming up show the saved copy at once while the fresh one loads. When the bridge cannot be reached (after two more tries) a note says how old the numbers are; it retries from there, and when the app comes back to the front. Writes always need the bridge. The saved copy is cleared when the connection is changed.
 - "Can I afford it?" is answered on the phone from the weekly numbers with the same rules as `POST /afford`.

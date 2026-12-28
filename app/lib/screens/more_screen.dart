@@ -9,12 +9,13 @@ import 'accounts_screen.dart';
 import 'history_screen.dart';
 import 'settings_screen.dart';
 import 'tidy_screen.dart';
+import 'wrap_screen.dart';
 
 /// The things that are not needed every day, each with a line on how it stands.
 class MoreScreen extends StatelessWidget {
-  const MoreScreen({super.key, required this.data, required this.onDisconnect});
+  const MoreScreen({super.key, required this.data, required this.onDisconnect, required this.onSort});
   final AppData data;
-  final VoidCallback onDisconnect;
+  final VoidCallback onDisconnect, onSort;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -27,6 +28,12 @@ class MoreScreen extends StatelessWidget {
           return Scaffold(
             appBar: AppBar(title: const Text('More'), actions: [RefreshButton(data: data, slot: accounts), const SizedBox(width: 4)]),
             body: Refreshable(data: data, child: ListView(physics: const AlwaysScrollableScrollPhysics(), children: [
+              _Row(
+                icon: Icons.event_available_outlined,
+                title: 'Weekly wrap-up',
+                note: data.wrap.value == null ? waiting(data.wrap) : WrapScreen.note(data.wrap.value!),
+                onTap: () => open(context, WrapScreen(data: data, onSort: onSort)),
+              ),
               _Row(
                 icon: Icons.auto_awesome_outlined,
                 title: 'Monthly tidy-up',

@@ -62,6 +62,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   void _disconnect() {
     if (_data.reminderSet != null) _data.cancelReminder();
+    if (_data.sundays) _data.remindSundays(false);
     widget.onDisconnect?.call();
   }
 
@@ -78,7 +79,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               WeekScreen(data: _data, onSort: () => _go(1), onAhead: () => _go(2)),
               SortScreen(data: _data, onDone: () => _go(0)),
               AheadScreen(data: _data),
-              MoreScreen(data: _data, onDisconnect: _disconnect),
+              MoreScreen(data: _data, onDisconnect: _disconnect, onSort: () => _go(1)),
             ]),
             bottomNavigationBar: ListenableBuilder(listenable: _data, builder: (context, _) => _bar(context)),
           ),

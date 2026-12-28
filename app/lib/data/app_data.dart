@@ -25,7 +25,7 @@ class AppData extends ChangeNotifier {
 
   final BridgeClient client;
   final Reminders reminders;
-  late final sorter = Sorter(client, onSaved: loadWeek, onFailed: loadInbox);
+  late final sorter = Sorter(client, onSaved: _sorted, onFailed: loadInbox);
 
   final week = Slot<WeekView>();
   final inbox = Slot<Inbox>();
@@ -34,6 +34,7 @@ class AppData extends ChangeNotifier {
   final payoff = Slot<Payoff?>();
   final accounts = Slot<List<AccountSync>>();
   final tidy = Slot<TidyPlan>();
+  final wrap = Slot<WeekWrap>();
   final history = Slot<List<BalanceLogEntry>>();
   bool syncing = false;
   int bankHours = 0; // how often the server asks the banks itself; 0: it does not
@@ -81,6 +82,12 @@ class AppData extends ChangeNotifier {
   }
 
   Future<void> loadWeek() => _fill(week, client.weekly, saved: client.savedWeekly);
+
+  Future<void> loadWrap() => _fill(wrap, client.wrap);
+  void _sorted() {
+    loadWeek();
+    loadWrap(); // what was sorted may be from last week
+  }
 
   Future<void> loadInbox() async {
     await Future.wait([_fill(inbox, client.uncategorized), if (categories.value == null) _fill(categories, client.categories)]);
@@ -133,11 +140,12 @@ class AppData extends ChangeNotifier {
 
   Future<void> loadAll() async {
     loadedAt = clock();
-    await Future.wait([_loadMe(), loadWeek(), loadInbox(), loadAhead(), loadAccounts(), loadTidy(), loadHistory()]);
+    unawaited(_loadPhone());
+    await Future.wait([_loadMe(), loadWeek(), loadWrap(), loadInbox(), loadAhead(), loadAccounts(), loadTidy(), loadHistory()]);
   }
 
-  /// After budgets were changed by the tidy-up or an undo.
-  Future<void> budgetsChanged() => Future.wait([loadWeek(), loadTidy(), loadHistory()]);
+  /// After budgets were changed by the tidy-up, the wrap-up or an undo.
+  Future<void> budgetsChanged() => Future.wait([loadWeek(), loadWrap(), loadTidy(), loadHistory()]);
 
   /// Asks the banks for new purchases. Returns what went wrong, if anything.
   Future<String?> sync() async {
@@ -149,7 +157,7 @@ class AppData extends ChangeNotifier {
       accounts
         ..value = r.accounts
         ..error = null;
-      unawaited(Future.wait([loadWeek(), loadInbox(), loadAhead(), loadTidy()]));
+      unawaited(Future.wait([loadWeek(), loadWrap(), loadInbox(), loadAhead(), loadTidy()]));
       return r.ok ? null : 'Some of your banks didn’t answer. Try again later.';
     } on BridgeException catch (e) {
       return '${e.message}.';
@@ -160,6 +168,62 @@ class AppData extends ChangeNotifier {
   }
 
   int get staleAccounts => accounts.value?.where((a) => a.stale).length ?? 0;
+
+  // ---- Kept on this phone: which groups are folded, and the Sunday reminder ----
+
+  final closed = <String>{};
+  bool sundays = false;
+  bool _phoneRead = false;
+  String get _phoneKey => '${client.baseUrl}#phone';
+
+  Future<void> _loadPhone() async {
+    if (_phoneRead) return;
+    _phoneRead = true;
+    try {
+      final saved = await client.cache?.get(_phoneKey);
+      if (saved == null) return;
+      final j = jsonDecode(saved.body) as Map<String, dynamic>;
+      closed.addAll([for (final g in j['closed'] as List) g as String]);
+      sundays = j['sundays'] as bool;
+      notifyListeners();
+      if (sundays) await reminders.scheduleWeekly(nextSunday, ask: false);
+    } catch (_) {}
+  }
+
+  Future<void> _savePhone() async {
+    notifyListeners();
+    try {
+      await client.cache?.put(_phoneKey, jsonEncode({'closed': closed.toList(), 'sundays': sundays}));
+    } catch (_) {}
+  }
+
+  void fold(String group) {
+    if (!closed.remove(group)) closed.add(group);
+    _savePhone();
+  }
+
+  /// 10 AM on the coming Sunday, when the week before is over.
+  DateTime get nextSunday {
+    final now = clock();
+    final t = DateTime(now.year, now.month, now.day + (7 - now.weekday) % 7, 10);
+    return t.isAfter(now) ? t : DateTime(t.year, t.month, t.day + 7, 10);
+  }
+
+  /// False when the phone does not allow notifications.
+  Future<bool> remindSundays(bool on) async {
+    try {
+      if (on) {
+        if (!await reminders.scheduleWeekly(nextSunday)) return false;
+      } else {
+        await reminders.cancelWeekly();
+      }
+    } catch (_) {
+      return false;
+    }
+    sundays = on;
+    await _savePhone();
+    return true;
+  }
 
   // ---- Moving money to Checking ----
 

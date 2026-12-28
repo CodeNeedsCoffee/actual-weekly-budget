@@ -32,7 +32,7 @@ void main() {
 
   Future<void> tap(WidgetTester t, String label) async {
     final target = find.text(label).hitTestable();
-    for (var i = 0; i < 12 && target.evaluate().isEmpty; i++) {
+    for (var i = 0; i < 30 && target.evaluate().isEmpty; i++) {
       await t.drag(find.byType(Scrollable).hitTestable().first, const Offset(0, -150));
       await t.pumpAndSettle();
     }
@@ -42,17 +42,152 @@ void main() {
 
   Finder seen(String text) => find.textContaining(text).hitTestable();
 
-  testWidgets('this week leads with what needs doing, then the budgets that are over', (t) async {
+  testWidgets('this week leads with what needs doing, then the budgets under their headings', (t) async {
     await start(t);
-    expect(seen('Money left in 6 of 8 budgets'), findsOneWidget);
+    expect(seen('Money left in 5 of 7 budgets'), findsOneWidget); // bills are not part of the week
+    expect(seen(r'Wrap up last week: $45 over in 1 budget'), findsOneWidget);
     expect(seen('3 purchases to sort'), findsOneWidget);
     expect(seen('Checking by Dec 31'), findsOneWidget);
-    expect(t.getTopLeft(find.text('Shopping')).dy, lessThan(t.getTopLeft(find.text('Coffee')).dy));
-    expect(seen('Rent'), findsNothing);
-    await tap(t, '3 more budgets with nothing this week');
-    await t.drag(find.byType(ListView).hitTestable().first, const Offset(0, -300));
+    expect(t.getTopLeft(find.text('Home')).dy, lessThan(t.getTopLeft(find.text('Rent')).dy));
+    expect(seen('this month'), findsWidgets);
+  });
+
+  testWidgets('a heading folds its budgets away, still says what is over, and stays folded', (t) async {
+    final cache = _Memory();
+    await start(t, with_: FakeBridge(cache: cache));
+    await tap(t, 'Home');
+    expect(find.text('Rent'), findsNothing);
+    expect(seen('1 over'), findsOneWidget);
+    await tap(t, 'Food');
+    expect(find.text('Groceries'), findsNothing);
+    await t.pumpWidget(const SizedBox());
+    await start(t, with_: FakeBridge(cache: cache));
+    expect(find.text('Rent'), findsNothing);
+    await tap(t, 'Home');
+    expect(find.text('Rent'), findsOneWidget);
+  });
+
+  testWidgets('the wrap-up covers it all, and can be undone', (t) async {
+    await start(t);
+    await tap(t, r'Wrap up last week: $45 over in 1 budget');
+    expect(seen(r'Eating out was $45 over at the end of last week'), findsOneWidget);
+    expect(seen(r'Starts this week with $105, as usual'), findsOneWidget);
+    await tap(t, 'Yes, cover it all');
+    expect(bridge.sent.single, '/wrap/apply {"to":"2026-12-19","moves":[{"fromId":"Groceries","toId":"Eating out","amount":4500}]}');
+    expect(seen('Last week is covered'), findsOneWidget);
+    await tap(t, 'Remind me on Sundays');
+    expect(reminders.weekly, DateTime(2026, 12, 27, 10));
+    await tap(t, 'Undo');
+    expect(bridge.sent.last, '/balancing/revert {"id":"wrap"}');
+    expect(seen('Cover it?'), findsOneWidget);
+  });
+
+  testWidgets('only part of it can be covered, from any budget', (t) async {
+    await start(t);
+    await tap(t, r'Wrap up last week: $45 over in 1 budget');
+    await tap(t, 'Change where it comes from');
+    await t.enterText(find.byType(TextField).at(0), '15');
     await t.pumpAndSettle();
-    expect(seen('Rent'), findsOneWidget);
+    expect(seen(r'Starts this week with $75, $30 less than usual'), findsOneWidget);
+    await t.enterText(find.byType(TextField).at(1), '25');
+    await t.pumpAndSettle();
+    expect(seen('doesn’t have that much left'), findsOneWidget);
+    await t.enterText(find.byType(TextField).at(1), '');
+    await t.enterText(find.byType(TextField).at(0), '50');
+    await t.pumpAndSettle();
+    expect(seen(r'$5.00 more than it went over'), findsOneWidget);
+    await t.enterText(find.byType(TextField).at(0), '15');
+    await t.pumpAndSettle();
+    await tap(t, 'Use these amounts');
+    expect(seen(r'Starts this week with $127, $30 more than usual'), findsOneWidget);
+    await tap(t, r'Yes, cover $15');
+    expect(bridge.sent.single, contains('"amount":1500'));
+    expect(seen(r'The other $30 comes off this week'), findsOneWidget);
+    await tap(t, 'Cover more');
+    expect(seen(r'was $30 over at the end of last week'), findsOneWidget);
+  });
+
+  testWidgets('leaving it carries both sides over', (t) async {
+    await start(t);
+    await tap(t, 'More');
+    await tap(t, 'Weekly wrap-up');
+    await tap(t, 'No, carry it all over');
+    expect(bridge.sent.single, '/wrap/leave {"to":"2026-12-19"}');
+    expect(seen('Eating out starts this week with less. Groceries and Gas start with more.'), findsOneWidget);
+    await tap(t, 'Done');
+    expect(seen('Last week was carried over'), findsOneWidget);
+  });
+
+  testWidgets('a failed wrap-up stays on the question and says so', (t) async {
+    await start(t);
+    await tap(t, r'Wrap up last week: $45 over in 1 budget');
+    bridge.failWrites = true;
+    await tap(t, 'Yes, cover it all');
+    expect(seen('Can’t connect right now'), findsOneWidget);
+    expect(seen('Cover it?'), findsOneWidget);
+  });
+
+  testWidgets('unsorted purchases of last week are pointed out first, and nothing over is no question', (t) async {
+    await start(t, with_: FakeBridge()..unsorted = 2);
+    await tap(t, r'Wrap up last week: $45 over in 1 budget');
+    expect(seen('2 purchases from last week aren’t sorted yet'), findsOneWidget);
+    await tap(t, 'Sort first');
+    expect(seen('What was this for?'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    await start(t, with_: FakeBridge()..nothingOver = true);
+    expect(find.textContaining('Wrap up last week'), findsNothing);
+    await tap(t, 'More');
+    await tap(t, 'Weekly wrap-up');
+    expect(seen(r'$45 more in Groceries and $20 more in Gas'), findsOneWidget);
+  });
+
+  testWidgets('a budget shows how its week came about, and can be counted by the month', (t) async {
+    await start(t);
+    await tap(t, 'Eating out');
+    for (final line in ['A usual week', 'Over from earlier weeks', r'It is also $200 over from before']) {
+      expect(seen(line), findsOneWidget, reason: line);
+    }
+    await tap(t, 'Count it by the month');
+    expect(bridge.sent.single, '/budgets/Eating%20out/pace {"pace":"monthly"}');
+  });
+
+  testWidgets('both sides of a transfer are settled in one tap, and come back with undo', (t) async {
+    await start(t, with_: FakeBridge()..transfers = true);
+    await tap(t, '5 purchases to sort');
+    expect(seen('looks like your own money moving'), findsOneWidget);
+    await tap(t, 'Transfer to Rewards card');
+    expect(bridge.sent.single, '/transactions/out/transfer {"otherId":"into"}');
+    expect(seen('Saved as a transfer'), findsOneWidget);
+    expect(seen('Corner Market'), findsOneWidget); // the other side is not asked about
+    await tap(t, 'Undo');
+    expect(bridge.sent.last, '/transactions/out/uncategorize {"transfer":true}');
+    expect(seen('Card payment'), findsOneWidget);
+    await tap(t, 'Skip for now');
+    expect(seen('Payment received'), findsOneWidget);
+    await tap(t, 'Transfer from Checking'); // its other side was skipped before
+    expect(seen('Corner Market'), findsOneWidget);
+    await tap(t, 'Skip for now');
+    await tap(t, 'Skip for now');
+    await tap(t, 'Skip for now');
+    expect(seen('1 of 4 sorted'), findsOneWidget);
+  });
+
+  testWidgets('a transfer whose other side is missing asks for the account', (t) async {
+    await start(t);
+    await tap(t, '3 purchases to sort');
+    await tap(t, 'It’s a transfer');
+    expect(seen('Which account did it go to?'), findsOneWidget);
+    expect(find.text('Checking'), findsNothing); // where it came from
+    await tap(t, 'Rewards card');
+    expect(bridge.sent.single, '/transactions/1/transfer {"accountId":"card"}');
+  });
+
+  testWidgets('the full list of budgets has the same headings', (t) async {
+    await start(t);
+    await tap(t, '3 purchases to sort');
+    await tap(t, 'Something else');
+    expect(seen('Food'), findsWidgets);
+    await tap(t, 'Everyday');
   });
 
   testWidgets('the afford answer follows the price', (t) async {
@@ -138,7 +273,7 @@ void main() {
     final offline = FakeBridge(cache: cache)..down = true;
     await start(t, with_: offline);
     expect(seen('These numbers are from'), findsOneWidget);
-    expect(seen('Money left in 6 of 8 budgets'), findsOneWidget);
+    expect(seen('Money left in 5 of 7 budgets'), findsOneWidget);
     offline.down = false;
     await tap(t, 'Try again');
     expect(seen('These numbers are from'), findsNothing);
@@ -149,7 +284,12 @@ void main() {
     for (final tab in ['Sort', 'Coming up', 'More']) {
       await tap(t, tab);
     }
-    await tap(t, 'Monthly tidy-up'); // an overflow anywhere fails the test
+    await tap(t, 'Weekly wrap-up'); // an overflow anywhere fails the test
+    await tap(t, 'Change where it comes from');
+    await tap(t, 'Use these amounts');
+    await tap(t, 'Yes, cover it all');
+    await tap(t, 'Done');
+    await tap(t, 'Monthly tidy-up');
   });
 
   test('the forecast is put into words', () {
@@ -218,7 +358,7 @@ void main() {
       await tap(t, page);
       await check(page);
     }
-    for (final page in ['Monthly tidy-up', 'Bank accounts', 'Undo a past change']) {
+    for (final page in ['Weekly wrap-up', 'Monthly tidy-up', 'Bank accounts', 'Undo a past change']) {
       await tap(t, page);
       await check(page);
       await t.pageBack();

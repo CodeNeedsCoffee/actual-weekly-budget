@@ -8,6 +8,7 @@ import '../widgets/common.dart';
 import '../widgets/states.dart';
 import 'afford_screen.dart';
 import 'budget_screen.dart';
+import 'wrap_screen.dart';
 
 /// Answers "how am I doing this week?": what needs doing, then what is left in each budget.
 class WeekScreen extends StatefulWidget {
@@ -19,8 +20,6 @@ class WeekScreen extends StatefulWidget {
 }
 
 class _WeekScreenState extends State<WeekScreen> {
-  bool _quiet = false;
-
   @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: widget.data,
@@ -56,7 +55,8 @@ class _WeekScreenState extends State<WeekScreen> {
 
   Widget _page(BuildContext context, WeekView w) {
     final data = widget.data;
-    final active = w.active, quiet = w.quiet;
+    final active = w.active.where((b) => !b.monthly).toList();
+    final wrap = data.wrap.value;
     final toSort = data.sorter.unsorted;
     final fc = data.forecast.value;
     final move = fc?.moveFromSavings ?? 0;
@@ -78,6 +78,8 @@ class _WeekScreenState extends State<WeekScreen> {
           ]),
         ),
         OfflineNote(data: data, slot: data.week),
+        if (wrap != null && wrap.waiting)
+          _Todo(text: 'Wrap up last week: ${WrapScreen.note(wrap)}', onTap: () => open(context, WrapScreen(data: data, onSort: widget.onSort))),
         if (toSort > 0) _Todo(text: '${plural(toSort, 'purchase')} to sort', onTap: widget.onSort),
         if (data.checkingAlert)
           _Todo(
@@ -87,20 +89,10 @@ class _WeekScreenState extends State<WeekScreen> {
             careful: true,
             onTap: widget.onAhead,
           ),
-        for (final b in active) _BudgetRow(b: b, onTap: () => open(context, BudgetScreen(data: data, id: b.id))),
-        if (quiet.isNotEmpty) ...[
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: TextButton(
-                onPressed: () => setState(() => _quiet = !_quiet),
-                child: Text(_quiet ? 'Hide the rest' : '${plural(quiet.length, 'more budget')} with nothing this week'),
-              ),
-            ),
-          ),
-          if (_quiet)
-            for (final b in quiet) _BudgetRow(b: b, onTap: () => open(context, BudgetScreen(data: data, id: b.id))),
+        for (final g in w.groups) ...[
+          _GroupHead(g: g, open: !data.closed.contains(g.name), onTap: () => data.fold(g.name)),
+          if (!data.closed.contains(g.name))
+            for (final b in g.budgets) _BudgetRow(b: b, onTap: () => open(context, BudgetScreen(data: data, id: b.id))),
         ],
       ]),
     );
@@ -136,6 +128,46 @@ class _Todo extends StatelessWidget {
       );
 }
 
+/// A heading from Actual that folds its budgets away. Folded, it still says when one of them is over.
+class _GroupHead extends StatelessWidget {
+  const _GroupHead({required this.g, required this.open, required this.onTap});
+  final BudgetGroup g;
+  final bool open;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) {
+    final muted = context.text.bodyMedium!.copyWith(color: context.scheme.onSurfaceVariant);
+    return MergeSemantics(
+      child: Semantics(
+        header: true,
+        button: true,
+        expanded: open,
+        child: InkWell(
+          onTap: onTap,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 56),
+            padding: const EdgeInsets.fromLTRB(12, 12, 20, 6),
+            child: Row(children: [
+              AnimatedRotation(
+                turns: open ? .25 : 0,
+                duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 200),
+                curve: Curves.easeOutCubic,
+                child: const Icon(Icons.chevron_right),
+              ),
+              const SizedBox(width: 4),
+              Expanded(child: Text(g.name, style: context.text.titleMedium!.copyWith(fontWeight: FontWeight.w700))),
+              if (!open) ...[
+                const SizedBox(width: 12),
+                g.over > 0 ? Text('${g.over} over', style: muted.copyWith(color: context.tones.over)) : Text('${dollars(g.left)} left', style: muted),
+              ],
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _BudgetRow extends StatelessWidget {
   const _BudgetRow({required this.b, required this.onTap});
   final CategoryWeek b;
@@ -158,8 +190,15 @@ class _BudgetRow extends StatelessWidget {
                 child: Text(t.word, textAlign: TextAlign.end, style: context.text.bodyMedium!.copyWith(color: context.scheme.onSurfaceVariant)),
               ),
             ]),
-            const SizedBox(height: 5),
-            Meter(fraction: t.used, color: t.color ?? context.scheme.primary),
+            if (b.monthly)
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Text('this month', style: context.text.bodyMedium!.copyWith(color: context.scheme.onSurfaceVariant)),
+              )
+            else ...[
+              const SizedBox(height: 5),
+              Meter(fraction: t.used, color: t.color ?? context.scheme.primary),
+            ],
           ]),
         ),
       ),

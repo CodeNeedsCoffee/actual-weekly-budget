@@ -56,7 +56,7 @@ class BudgetTone {
   BudgetTone(BuildContext context, this.b)
       : color = b.remainingThisWeek < 0 || b.overspent > 0
             ? context.tones.over
-            : b.allowance > 0 && b.spentThisWeek >= b.allowance * .8
+            : !b.monthly && b.allowance > 0 && b.spentThisWeek >= b.allowance * .8
                 ? context.tones.careful
                 : null;
   final CategoryWeek b;
