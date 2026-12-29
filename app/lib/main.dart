@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart' show kDebugMode, visibleForTesting;
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform, kDebugMode, visibleForTesting;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -41,6 +41,11 @@ class WeeklyBudgetApp extends StatelessWidget {
 /// How long the app can sit in the background before it asks for biometrics again.
 @visibleForTesting
 Duration lockAfter = const Duration(seconds: 30);
+
+bool get _iPhone => defaultTargetPlatform == TargetPlatform.iOS;
+
+/// What this phone calls the check that opens the saved login.
+String get _unlockWith => _iPhone ? 'Face ID or passcode' : 'fingerprint or PIN';
 
 /// Keeps the app locked until the device owner proves it is them (biometrics, or the device PIN).
 /// The saved login and the key that encrypts the offline copy are only released by that check.
@@ -121,7 +126,7 @@ class _AppLockState extends State<AppLock> with WidgetsBindingObserver {
         _unlocks++;
       });
     } catch (_) {
-      if (mounted) setState(() => _message = 'That didn’t work. Use your fingerprint or your phone’s PIN.');
+      if (mounted) setState(() => _message = 'That didn’t work. Use your $_unlockWith.');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -256,7 +261,7 @@ class _LockScreen extends StatelessWidget {
               const SizedBox(height: 24),
               FilledButton.icon(
                 onPressed: busy ? null : onUnlock,
-                icon: const Icon(Icons.fingerprint),
+                icon: Icon(_iPhone ? Icons.lock_open_outlined : Icons.fingerprint),
                 label: const Text('Unlock'),
               ),
               // A phone without a fingerprint or PIN cannot get past this, but can still look around.
@@ -320,7 +325,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
     } on BridgeException catch (e) {
       _say('${e.message}.');
     } catch (_) {
-      _say('The login wasn’t saved. Try again, and confirm with your fingerprint or PIN.');
+      _say('The login wasn’t saved. Try again, and confirm with your $_unlockWith.');
     }
   }
 
@@ -352,7 +357,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
           child: ListView(padding: const EdgeInsets.fromLTRB(20, 32, 20, 20), children: [
             Semantics(header: true, child: Text('Connect to your budget', style: context.text.headlineMedium)),
             const SizedBox(height: 8),
-            Text('You only do this once. Your login stays on this phone, behind your fingerprint or PIN.', style: context.text.bodyLarge),
+            Text('You only do this once. Your login stays on this phone, behind your $_unlockWith.', style: context.text.bodyLarge),
             if (widget.notice != null)
               Container(
                 margin: const EdgeInsets.only(top: 16),

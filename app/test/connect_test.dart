@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -78,6 +79,15 @@ void main() {
     expect(find.text('Connect to your budget'), findsOneWidget);
     expect(asked, 0);
   });
+
+  testWidgets('each kind of phone gets its own words for unlocking', (t) async {
+    for (final (words, saved) in const [('behind your', false), ('Use your', true)]) {
+      await firstStart(t, secure: false, saved: saved);
+      final its = defaultTargetPlatform == TargetPlatform.iOS ? 'Face ID or passcode' : 'fingerprint or PIN';
+      expect(find.textContaining('$words $its'), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+    }
+  }, variant: const TargetPlatformVariant({TargetPlatform.android, TargetPlatform.iOS}));
 
   testWidgets('when the phone cannot unlock a saved login, the demo still opens', (t) async {
     await firstStart(t, secure: false, saved: true);

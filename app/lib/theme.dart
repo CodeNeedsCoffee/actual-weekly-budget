@@ -83,7 +83,7 @@ ThemeData appTheme(Brightness brightness) {
   return base.copyWith(
     textTheme: text,
     extensions: [brightness == Brightness.light ? Tones.light : Tones.dark],
-    appBarTheme: AppBarTheme(titleTextStyle: text.titleLarge!.copyWith(color: scheme.onSurface), scrolledUnderElevation: 0),
+    appBarTheme: AppBarTheme(centerTitle: false, titleTextStyle: text.titleLarge!.copyWith(color: scheme.onSurface), scrolledUnderElevation: 0),
     filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(minimumSize: const Size(64, 56), padding: pad, shape: shape, textStyle: text.labelLarge)),
     textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(minimumSize: const Size(48, 52), padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12), shape: shape, textStyle: text.labelLarge)),
     snackBarTheme: SnackBarThemeData(behavior: SnackBarBehavior.floating, contentTextStyle: text.bodyMedium!.copyWith(color: scheme.onInverseSurface)),
