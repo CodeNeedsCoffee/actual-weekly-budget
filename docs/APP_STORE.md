@@ -24,7 +24,7 @@ What’s left to spend this week
 | Main category | Finance |
 | Second category | Productivity |
 | Price | Free, with no in-app purchases |
-| Countries | United States and Canada to start (see [Encryption](#encryption)) |
+| Countries | United States and Canada (see [Encryption](#encryption)) |
 | Copyright | `2026 CodeNeedsCoffee` |
 | Privacy policy | https://weeklygrind.codeneedscoffee.com/privacy |
 | Support | https://weeklygrind.codeneedscoffee.com/support |
@@ -97,7 +97,7 @@ HOW TO REVIEW WITHOUT A SERVER
 Open the app, scroll down on the first screen and tap “Try the demo”. No account or login is needed. The demo opens every main page with made-up numbers and sends nothing. Tap “Leave” at the top to return to the first screen.
 
 1. SCREEN RECORDING
-Attached, recorded on a physical [IPHONE MODEL] with iOS [VERSION]. It starts by launching the app, goes through the demo, then connects to our own server and unlocks with Face ID.
+Attached, recorded on a physical [IPHONE MODEL] with iOS [VERSION]. It starts by launching the app and goes through every main page of the demo. The Face ID and notification questions appear only after someone connects to their own server, so they are not in the demo: Face ID keeps the login on the phone private, and notifications are for reminders the user turns on.
 
 2. PURPOSE AND AUDIENCE
 Weekly Grind is for people who keep their household budget in Actual Budget, an open source budgeting program they run on their own server. It shows what is left to spend this week, and answers “can I afford this?” before a purchase.
@@ -125,15 +125,19 @@ Optional reminders are created on the phone and never show amounts. There is no 
 ```
 
 ### Screen recording to make on a real iPhone
-Use the current iOS and start from the home screen. Record only the demo and a **throwaway** server budget, never the real one.
+Use the current iOS and start from the home screen. Record only the demo, never the real budget. It takes about a minute.
 
-1. Launch the app and tap “Try the demo”.
-2. “Can I afford it?”: type 35 and pick Groceries.
-3. Sort one purchase, then open Coming up, then More > Weekly wrap-up.
-4. Leave the demo and connect to the throwaway server.
-5. In More > Weekly wrap-up, turn on “Remind me on Sundays”, so the notification question shows. The demo only pretends to set reminders.
-6. Close the app fully, open it again and unlock with Face ID.
-7. More > Settings > “Connect to another server” > “Forget and change”.
+1. Open the app and show the first screen.
+2. Tap “Try the demo”.
+3. Scroll the budgets, then tap “Can I afford it?”.
+4. Type 35, tap Groceries, read the answer, then go back.
+5. Tap Sort, then tap Groceries for the purchase.
+6. Tap Coming up and scroll.
+7. Tap More, then Weekly wrap-up, then go back.
+8. Tap Settings, then “Leave the demo”.
+9. Stop recording on the first screen.
+
+Apple wants a real iPhone, so a simulator recording is only a guide.
 
 ## App Privacy
 **Do you or your partners collect data from this app?** No, so the label reads “Data Not Collected”.
