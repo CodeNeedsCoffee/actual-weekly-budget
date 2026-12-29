@@ -27,6 +27,7 @@ class BridgeClient {
     http.Client? client,
     this.cache,
     this.allowInsecure = false,
+    this.demo = false,
     this.accessId,
     this.accessSecret,
     this.retryDelays = const [Duration(seconds: 1), Duration(seconds: 2)],
@@ -37,6 +38,9 @@ class BridgeClient {
 
   /// Plain http is refused unless this is set, which only debug builds do (for the emulator).
   final bool allowInsecure;
+
+  /// Made-up numbers from inside the app, see demo.dart.
+  final bool demo;
 
   /// Optional Cloudflare Access service token, sent so the request is let through to the bridge.
   final String? accessId, accessSecret;

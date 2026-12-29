@@ -75,16 +75,36 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             if (!done) _go(0);
           },
           child: Scaffold(
-            body: IndexedStack(index: _index, children: [
+            body: _underDemoBar(context, IndexedStack(index: _index, children: [
               WeekScreen(data: _data, onSort: () => _go(1), onAhead: () => _go(2)),
               SortScreen(data: _data, onDone: () => _go(0)),
               AheadScreen(data: _data),
               MoreScreen(data: _data, onDisconnect: _disconnect, onSort: () => _go(1)),
-            ]),
+            ])),
             bottomNavigationBar: ListenableBuilder(listenable: _data, builder: (context, _) => _bar(context)),
           ),
         ),
       );
+
+  /// In the demo a strip above every tab says that the numbers are made up, and is the way out.
+  Widget _underDemoBar(BuildContext context, Widget tabs) => !widget.client.demo
+      ? tabs
+      : Column(children: [
+          Material(
+            color: context.scheme.secondaryContainer,
+            child: SafeArea(
+              bottom: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 8, 4),
+                child: Row(children: [
+                  Expanded(child: Text('Demo with made-up numbers', style: context.text.bodyMedium!.copyWith(color: context.scheme.onSecondaryContainer))),
+                  TextButton(onPressed: _disconnect, child: const Text('Leave')),
+                ]),
+              ),
+            ),
+          ),
+          Expanded(child: MediaQuery.removePadding(context: context, removeTop: true, child: tabs)),
+        ]);
 
   Widget _bar(BuildContext context) {
     final sort = _data.sorter.unsorted;

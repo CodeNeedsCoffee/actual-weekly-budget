@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:weekly_budget/main.dart';
+import 'package:weekly_budget/screens/home_shell.dart';
 import 'package:weekly_budget/widgets/site_links.dart';
 
 const _storage = MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
@@ -51,5 +52,44 @@ void main() {
     await firstStart(t);
     await tap(t, 'Privacy policy');
     expect(find.textContaining('weeklygrind.codeneedscoffee.com/privacy'), findsOneWidget);
+  });
+
+  for (final (name, size, text) in const [('normal', Size(412, 915), 1.0), ('small phone, large text', Size(360, 640), 2.0)]) {
+    testWidgets('the demo opens without a login, and leaving it leads back ($name)', (t) async {
+      await firstStart(t, size: size, text: text);
+      await tap(t, 'Try the demo');
+      expect(find.byType(HomeShell), findsOneWidget);
+      expect(find.text('Demo with made-up numbers'), findsOneWidget);
+      await t.tap(find.text('Leave'));
+      await t.pumpAndSettle();
+      expect(find.text('Connect to your budget'), findsOneWidget);
+    });
+  }
+
+  testWidgets('a phone without a fingerprint or PIN can still try the demo', (t) async {
+    await firstStart(t, secure: false);
+    expect(find.text('Weekly Grind is locked'), findsOneWidget);
+    await t.tap(find.text('Try the demo'));
+    await t.pumpAndSettle();
+    expect(find.byType(HomeShell).hitTestable(), findsOneWidget);
+    await t.tap(find.text('Leave'));
+    await t.pumpAndSettle();
+    expect(find.text('Weekly Grind is locked'), findsOneWidget);
+  });
+
+  testWidgets('the demo does not lock after a while in the background', (t) async {
+    addTearDown(() => lockAfter = const Duration(seconds: 30));
+    await firstStart(t);
+    await tap(t, 'Try the demo');
+    lockAfter = Duration.zero;
+    for (final s in const [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]) {
+      t.binding.handleAppLifecycleStateChanged(s);
+    }
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+    for (final s in const [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+      t.binding.handleAppLifecycleStateChanged(s);
+    }
+    await t.pumpAndSettle();
+    expect(find.byType(HomeShell).hitTestable(), findsOneWidget);
   });
 }

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'data/bridge_client.dart';
 import 'data/cache.dart';
+import 'data/demo.dart';
 import 'data/vault.dart';
 import 'data/settings.dart';
 import 'screens/home_shell.dart';
@@ -82,7 +83,7 @@ class _AppLockState extends State<AppLock> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       final since = _pausedAt;
       _pausedAt = null;
-      if (!_locked && since != null && DateTime.now().difference(since) > lockAfter) {
+      if (!_locked && _client?.demo != true && since != null && DateTime.now().difference(since) > lockAfter) {
         _navigator.currentState?.popUntil((r) => r.isFirst);
         setState(() => _locked = true);
         _unlock();
@@ -145,7 +146,21 @@ class _AppLockState extends State<AppLock> with WidgetsBindingObserver {
     });
   }
 
+  /// Works without a login, and leaves a saved one alone: the lock screen offers it when the phone cannot unlock.
+  void _startDemo() => setState(() {
+        _client = demoClient();
+        _needsLogin = _locked = false;
+        _unlocks++;
+      });
+
   Future<void> _disconnect() async {
+    if (_client?.demo == true) {
+      setState(() {
+        _client = null;
+        _locked = true;
+      });
+      return _unlock(); // to the connect screen, or to the login that was there
+    }
     try {
       await _client?.cache?.clear();
     } catch (_) {}
@@ -166,12 +181,13 @@ class _AppLockState extends State<AppLock> with WidgetsBindingObserver {
         unlocks: _unlocks,
         onConnect: _saveLogin,
         onDisconnect: _disconnect,
+        onDemo: _startDemo,
         child: Stack(fit: StackFit.expand, children: [
           ExcludeFocus(
             excluding: _locked,
             child: ExcludeSemantics(excluding: _locked, child: widget.child),
           ),
-          if (_locked) _LockScreen(busy: _busy, message: _message, onUnlock: _unlock),
+          if (_locked) _LockScreen(busy: _busy, message: _message, onUnlock: _unlock, onDemo: _startDemo),
           if (_hidden && !_locked) const _Cover(),
         ]),
       );
@@ -186,6 +202,7 @@ class _Session extends InheritedWidget {
     required this.unlocks,
     required this.onConnect,
     required this.onDisconnect,
+    required this.onDemo,
     required super.child,
   });
   final BridgeClient? client; // null while locked
@@ -193,7 +210,7 @@ class _Session extends InheritedWidget {
   final String? notice;
   final int unlocks;
   final Future<void> Function(String url, String token, String? accessId, String? accessSecret) onConnect;
-  final VoidCallback onDisconnect;
+  final VoidCallback onDisconnect, onDemo;
 
   @override
   bool updateShouldNotify(_Session old) =>
@@ -205,7 +222,7 @@ class _Home extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = context.dependOnInheritedWidgetOfExactType<_Session>()!;
-    if (s.needsLogin) return ConnectScreen(onConnect: s.onConnect, notice: s.notice);
+    if (s.needsLogin) return ConnectScreen(onConnect: s.onConnect, onDemo: s.onDemo, notice: s.notice);
     if (s.client == null) return const Scaffold();
     return HomeShell(key: ValueKey(s.unlocks), client: s.client!, onDisconnect: s.onDisconnect);
   }
@@ -221,10 +238,10 @@ class _Cover extends StatelessWidget {
 }
 
 class _LockScreen extends StatelessWidget {
-  const _LockScreen({required this.busy, required this.message, required this.onUnlock});
+  const _LockScreen({required this.busy, required this.message, required this.onUnlock, required this.onDemo});
   final bool busy;
   final String? message;
-  final VoidCallback onUnlock;
+  final VoidCallback onUnlock, onDemo;
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -242,6 +259,8 @@ class _LockScreen extends StatelessWidget {
                 icon: const Icon(Icons.fingerprint),
                 label: const Text('Unlock'),
               ),
+              // A phone without a fingerprint or PIN cannot get past this, but can still look around.
+              if (message != null) Padding(padding: const EdgeInsets.only(top: 8), child: TextButton(onPressed: busy ? null : onDemo, child: const Text('Try the demo'))),
             ]),
           ),
         ),
@@ -249,8 +268,9 @@ class _LockScreen extends StatelessWidget {
 }
 
 class ConnectScreen extends StatefulWidget {
-  const ConnectScreen({super.key, required this.onConnect, this.notice});
+  const ConnectScreen({super.key, required this.onConnect, required this.onDemo, this.notice});
   final Future<void> Function(String url, String token, String? accessId, String? accessSecret) onConnect;
+  final VoidCallback onDemo;
   final String? notice;
   @override
   State<ConnectScreen> createState() => _ConnectScreenState();
@@ -362,6 +382,12 @@ class _ConnectScreenState extends State<ConnectScreen> {
                 child: Semantics(liveRegion: true, child: Text(_status!, style: context.text.bodyLarge)),
               ),
             const SizedBox(height: 28),
+            Semantics(header: true, child: Text('Just looking?', style: context.text.titleMedium)),
+            const SizedBox(height: 4),
+            Text('The demo has made-up numbers. It needs no server and sends nothing.', style: context.text.bodyLarge),
+            const SizedBox(height: 12),
+            OutlinedButton(onPressed: _busy ? null : widget.onDemo, child: const Text('Try the demo')),
+            const SizedBox(height: 20),
             const SiteLinks(),
           ]),
         ),

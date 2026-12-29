@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
 import 'bridge_client.dart';
+import 'demo.dart';
 import 'format.dart';
 import 'models.dart';
 import 'reminders.dart';
@@ -19,7 +20,7 @@ class Slot<T> {
 
 /// Everything the screens show, in one place, so a change on one screen reaches the others.
 class AppData extends ChangeNotifier {
-  AppData(this.client, {Reminders? reminders}) : reminders = reminders ?? PhoneReminders() {
+  AppData(this.client, {Reminders? reminders}) : reminders = reminders ?? (client.demo ? DemoReminders() : PhoneReminders()) {
     sorter.addListener(notifyListeners);
   }
 

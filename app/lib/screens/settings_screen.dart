@@ -48,6 +48,20 @@ class SettingsScreen extends StatelessWidget {
           const SizedBox(height: 20),
           Text('Connection', style: context.text.titleMedium),
           const SizedBox(height: 6),
+          if (client.demo) ...[
+            Text('You’re in the demo. The numbers are made up, nothing is saved, and nothing is sent anywhere.', style: context.text.bodyLarge),
+            const SizedBox(height: 12),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: FilledButton.tonal(
+                onPressed: () {
+                  Navigator.of(context).pop();
+                  onDisconnect();
+                },
+                child: const Text('Leave the demo'),
+              ),
+            ),
+          ] else ...[
           if (me.isNotEmpty) Text('Signed in as $me', style: context.text.bodyLarge),
           Text(client.baseUrl, style: context.text.bodyLarge!.copyWith(color: context.scheme.onSurfaceVariant)),
           const SizedBox(height: 12),
@@ -55,6 +69,7 @@ class SettingsScreen extends StatelessWidget {
             alignment: AlignmentDirectional.centerStart,
             child: FilledButton.tonal(onPressed: () => _change(context), child: const Text('Connect to another server')),
           ),
+          ],
           const SizedBox(height: 28),
           Text('Privacy and help', style: context.text.titleMedium),
           const SizedBox(height: 4),
