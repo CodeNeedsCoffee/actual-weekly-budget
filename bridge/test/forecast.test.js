@@ -123,3 +123,32 @@ test('an estimate can repeat every two weeks, and an old pay day can end', () =>
   assert.deepEqual(paid('2027-03-30', 31), ['2027-03-31 New pay', '2027-04-14 New pay', '2027-04-28 New pay']); // over the clock change
   assert.throws(() => forecast({ ...base, schedules: [], adjustments: { items: [{ name: 'x', amount: 1, everyDays: 14 }] } }));
 });
+
+test('the careful line has pay a week late, so a warning means a late paycheck really hurts', () => {
+  const rent = { id: 's1', name: 'Rent', accountId: 'chk', amount: -330000, op: 'is', dateCfg: monthly('2026-12-01'), nextDate: '2026-12-01' };
+  const car = { ...rent, id: 's2', name: 'Car', amount: -90000, dateCfg: monthly('2026-12-06'), nextDate: '2026-12-06' };
+  const input = { ...base, lateDays: 7, schedules: [rent, car], adjustments: { items: [{ name: 'Pay', amount: 300000, dayOfMonth: [28] }] } };
+  const fine = forecast({ ...input, checkingBalance: 450000 }); // 1,200 after rent, and pay is there by Dec 5
+  assert.deepEqual([fine.status, fine.fix, fine.lowWithoutIncome], ['ok', null, { date: '2026-12-01', amount: 120000 }]);
+  assert.equal(fine.path.at(-1).balanceWithout, fine.path.at(-1).balanceWith);
+  const short = forecast({ ...input, checkingBalance: 400000 });
+  assert.deepEqual([short.status, short.fix.moveFromSavings, short.fix.before], ['tight', 30000, '2026-12-01']);
+  // Pay that would come after the last day, when late, is not counted.
+  assert.equal(forecast({ ...input, checkingBalance: 450000, adjustments: { items: [{ name: 'Pay', amount: 300000, dayOfMonth: [5] }] } }).status, 'tight');
+});
+
+test('a paycheck stays expected until it lands, and is not counted twice', () => {
+  const pay = { name: 'Pay', amount: 300000, dayOfMonth: [28], payee: 'Acme' };
+  const got = (today, deposits = [], more = {}) => {
+    const fc = forecast({ ...base, today, days: 10, lateDays: 7, schedules: [], deposits, adjustments: { items: [{ ...pay, ...more }] } });
+    return fc.path.flatMap((d) => d.items.map((i) => d.date));
+  };
+  const dep = (date, amount = 310000, payee = 'ACME INC PAYROLL', accountId = 'chk') => ({ date, amount, payee, accountId });
+  assert.deepEqual(got('2026-11-28'), ['2026-11-29']); // payday, nothing yet
+  assert.deepEqual(got('2026-12-05'), ['2026-12-06']); // a week late
+  assert.deepEqual(got('2026-12-06'), []); // not coming any more
+  assert.deepEqual(got('2026-11-28', [dep('2026-11-28')]), []);
+  assert.deepEqual(got('2026-11-26', [dep('2026-11-26')]), []); // early
+  for (const other of [dep('2026-11-28', 5000), dep('2026-11-28', 310000, 'Someone'), dep('2026-11-28', 310000, 'Acme', 'sav'), dep('2026-11-14')]) assert.deepEqual(got('2026-11-28', [other]), ['2026-11-29']);
+  assert.deepEqual(got('2026-11-28', [], { payee: undefined }), []); // without a payee it is as before
+});

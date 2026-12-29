@@ -326,7 +326,18 @@ export async function readForecastInputs(client) {
     nextDate: s.next_date,
     completed: !!s.completed,
   }));
-  return { accounts, schedules };
+  const since = new Date(Date.now() - 21 * 86400000).toISOString().slice(0, 10);
+  const { data: rows } = await client.runQuery(
+    client
+      .q('transactions')
+      .filter({ date: { $gte: since }, amount: { $gt: 0 } })
+      .select(['date', 'amount', 'account', 'is_child', 'transfer_id', 'payee.name', 'imported_payee'])
+      .options({ splits: 'all' }),
+  );
+  const deposits = rows
+    .filter((t) => !t.is_child && !t.transfer_id)
+    .map((t) => ({ date: t.date, amount: t.amount, accountId: t.account, payee: `${t['payee.name'] ?? ''} ${t.imported_payee ?? ''}` }));
+  return { accounts, schedules, deposits };
 }
 
 // Per-month inputs for the extra-income planner. Income categories report balance = budgeted - received,

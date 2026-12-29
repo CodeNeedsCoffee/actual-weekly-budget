@@ -22,9 +22,9 @@ Some payments cover several budgets (rent with water and trash in it). The email
 Set `FORECAST_CONFIG_FILE` to a JSON file (kept out of git; see `bridge/forecast-config.example.json`):
 - `checking`, `savings`, `payoffCard`: case-insensitive substrings of the account names.
 - `buffer` (cents), `variablePerDay` (everyday spending paid from Checking), `incomeLateDays` (default 7).
-- `items`: estimates for things Actual has no schedule for (paychecks, unscheduled bills): `{ name, amount (cents, + income / - bill), dayOfMonth: [..] }`, or `everyDays: 14` with `from` (a payday) instead of `dayOfMonth`. `from` and `until` also limit when an estimate counts, for a change of pay.
+- `items`: estimates for things Actual has no schedule for (paychecks, unscheduled bills): `{ name, amount (cents, + income / - bill), dayOfMonth: [..] }`, or `everyDays: 14` with `from` (a payday) instead of `dayOfMonth`. `from` and `until` also limit when an estimate counts, for a change of pay. A paycheck with `payee` (part of its payee's name) stays expected until a deposit of at least half its size from that payee lands, for up to `incomeLateDays`; one that lands up to 4 days early is not counted again.
 
-How it works: the 14-day forecast uses worst-case amounts for "approximately" and "between" schedules, and shows the low point with and without income. Card schedules are listed separately, since they hit Checking only when the card is paid. A bill with no account is counted against Checking and income with no account is left out, each with a warning. The payoff advisor uses the stated amounts, looks 21 days ahead, and reports `safeNow` (survives a paycheck, scheduled in Actual or listed in `items`, up to `incomeLateDays` late) and `safeTotal` (if income arrives on time).
+How it works: the 14-day forecast uses worst-case amounts for "approximately" and "between" schedules, and shows the low point with pay on time (`lowWithIncome`) and with every paycheck `incomeLateDays` late (`lowWithoutIncome`, which decides the warning). Card schedules are listed separately, since they hit Checking only when the card is paid. A bill with no account is counted against Checking and income with no account is left out, each with a warning. The payoff advisor uses the stated amounts, looks 21 days ahead, and reports `safeNow` (survives a paycheck, scheduled in Actual or listed in `items`, up to `incomeLateDays` late) and `safeTotal` (if income arrives on time).
 
 ## Two people at once
 - `BRIDGE_TOKEN` is person one, `BRIDGE_TOKEN_2`.. are the others (`src/people.js`). `/health` with a token returns its `name`; log entries carry `by`.
@@ -73,7 +73,7 @@ Moves budget from categories with spare balance into overspent ones, biggest def
 
 ## Savings sweep
 Moves free budget into the Savings category. "Free" is spare balance left after every overspent category has been covered (the rebalance comes first), so the two never compete. Protected categories are never touched, no budget goes below zero, and Savings is never a donor.
-- `GET /sweep/proposal?month=&amount=` previews (defaults to the month that just ended and all free money; `amount` in cents is capped at what is free). It includes a cash check: the 14-day forecast low without income, minus the amount, against the buffer.
+- `GET /sweep/proposal?month=&amount=` previews (defaults to the month that just ended and all free money; `amount` in cents is capped at what is free). It includes a cash check: the 14-day forecast low with pay late, minus the amount, against the buffer.
 - `POST /sweep/apply { id, month, amount? }` writes it (id must match the preview). It is logged, and `POST /balancing/revert` undoes it.
 - Budgets are plans, not cash. The cash check warns when moving that much real money to the Savings account could leave Checking under the buffer.
 

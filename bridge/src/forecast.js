@@ -47,9 +47,12 @@ function adjustmentDates(item, from, to) {
  * @param {Array}  p.schedules  [{ id, name, accountId, amount, op, dateCfg, nextDate, completed }]
  * @param {{variablePerDay?: number, items?: Array}} [p.adjustments] estimates for things Actual has no schedule for
  * @param {number} [p.buffer] cents to keep in Checking
+ * @param {number} [p.lateDays] how late pay is in the careful line (`balanceWithout`); without it that line has no pay at all
+ * @param {Array}  [p.deposits] recent money in, [{ date, amount, payee, accountId }], to tell which paychecks have landed
  */
-export function forecast({ today, days = 14, checkingBalance, savingsBalance = 0, checkingId, schedules, adjustments = {}, buffer = 100000, amountMode = 'worst', incomeDelayDays = 0 }) {
+export function forecast({ today, days = 14, checkingBalance, savingsBalance = 0, checkingId, schedules, adjustments = {}, buffer = 100000, amountMode = 'worst', incomeDelayDays = 0, lateDays = null, deposits = [] }) {
   const end = addDays(today, days);
+  const lateOn = new Map(); // income event -> the day it comes in the careful line
   const events = []; // { date, name, amount, kind: 'bill' | 'income' | 'estimate' }
   const cardItems = [];
   const warnings = [];
@@ -71,15 +74,33 @@ export function forecast({ today, days = 14, checkingBalance, savingsBalance = 0
       const date = income && incomeDelayDays ? addDays(due, incomeDelayDays) : due;
       if (date > end) continue;
       const ev = { date, name: s.name, amount, kind: income ? 'income' : 'bill', scheduleId: s.id };
+      if (income) lateOn.set(ev, addDays(due, lateDays ?? 7));
       if (!s.accountId || s.accountId === checkingId) events.push(ev);
       else cardItems.push(ev);
     }
   }
+  const LATE = lateDays ?? 7;
+  const landed = (item, d) =>
+    deposits.some(
+      (x) =>
+        x.accountId === checkingId &&
+        x.amount >= item.amount / 2 &&
+        String(x.payee ?? '').toLowerCase().includes(item.payee.toLowerCase()) &&
+        x.date >= addDays(d, -4) &&
+        x.date <= addDays(d, LATE),
+    );
   for (const item of adjustments.items ?? []) {
-    for (const d of adjustmentDates(item, addDays(today, 1), end)) {
-      const income = item.amount > 0;
-      const date = income && incomeDelayDays ? addDays(d, incomeDelayDays) : d;
-      if (date <= end) events.push({ date, name: item.name, amount: item.amount, kind: income ? 'income' : 'estimate' });
+    const income = item.amount > 0, tomorrow = addDays(today, 1);
+    // With a payee, a paycheck stays expected from a few days before payday until its deposit shows up.
+    const watched = income && item.payee;
+    for (const d of adjustmentDates(item, watched ? addDays(today, -LATE) : tomorrow, end)) {
+      if (watched && landed(item, d)) continue;
+      const due = income && incomeDelayDays ? addDays(d, incomeDelayDays) : d;
+      const date = due < tomorrow ? tomorrow : due;
+      if (date > end) continue;
+      const ev = { date, name: item.name, amount: item.amount, kind: income ? 'income' : 'estimate' };
+      events.push(ev);
+      if (income) lateOn.set(ev, addDays(d, LATE) < tomorrow ? tomorrow : addDays(d, LATE));
     }
   }
 
@@ -93,6 +114,7 @@ export function forecast({ today, days = 14, checkingBalance, savingsBalance = 0
       withIncome += e.amount;
       if (e.kind !== 'income') without += e.amount;
     }
+    if (lateDays !== null) for (const e of events) if (lateOn.get(e) === date) without += e.amount;
     if (i > 0 && adjustments.variablePerDay) {
       withIncome -= adjustments.variablePerDay;
       without -= adjustments.variablePerDay;

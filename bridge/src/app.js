@@ -191,7 +191,7 @@ export function buildApp({ token, people = [{ id: 'person_1', name: '', token }]
   });
 
   async function runForecast(days, { amountMode = 'worst', incomeDelayDays = 0 } = {}) {
-    const { accounts, schedules } = await actual.forecastInputs();
+    const { accounts, schedules, deposits = [] } = await actual.forecastInputs();
     const checking = findAccount(accounts, fcfg.checking);
     if (!checking) return { error: 'checking account not found (set "checking" in the forecast config)' };
     const savings = findAccount(accounts, fcfg.savings);
@@ -206,11 +206,13 @@ export function buildApp({ token, people = [{ id: 'person_1', name: '', token }]
       buffer: fcfg.buffer,
       amountMode,
       incomeDelayDays,
+      lateDays: fcfg.incomeLateDays ?? 7,
+      deposits,
     });
     return { fc, accounts };
   }
 
-  // 14-day (default) cash forecast for Checking. `fc.path` has balances with and without income.
+  // 14-day (default) cash forecast for Checking. `fc.path` has balances with pay on time and with pay late.
   app.get('/forecast', async (req, reply) => {
     const days = Math.min(60, Math.max(1, Number(req.query.days ?? 14)));
     if (!Number.isInteger(days)) return reply.code(400).send({ error: 'days must be a whole number' });

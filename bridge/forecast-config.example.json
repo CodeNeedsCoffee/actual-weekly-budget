@@ -5,7 +5,7 @@
   "buffer": 100000,
   "variablePerDay": 5000,
   "items": [
-    { "name": "Payroll (estimate)", "amount": 300000, "dayOfMonth": [1, 15] },
+    { "name": "Payroll (estimate)", "amount": 300000, "dayOfMonth": [1, 15], "payee": "employer" },
     { "name": "Phone (not scheduled)", "amount": -6000, "dayOfMonth": [20] }
   ]
 }
