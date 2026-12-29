@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../data/bridge_client.dart';
 import '../data/settings.dart';
 import '../theme.dart';
+import '../widgets/site_links.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key, required this.client, required this.onDisconnect, this.me = ''});
@@ -54,6 +55,10 @@ class SettingsScreen extends StatelessWidget {
             alignment: AlignmentDirectional.centerStart,
             child: FilledButton.tonal(onPressed: () => _change(context), child: const Text('Connect to another server')),
           ),
+          const SizedBox(height: 28),
+          Text('Privacy and help', style: context.text.titleMedium),
+          const SizedBox(height: 4),
+          const SiteLinks(),
         ]),
       );
 }

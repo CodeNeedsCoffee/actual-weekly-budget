@@ -8,6 +8,7 @@ import 'data/vault.dart';
 import 'data/settings.dart';
 import 'screens/home_shell.dart';
 import 'theme.dart';
+import 'widgets/site_links.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -360,6 +361,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
                 padding: const EdgeInsets.only(top: 14),
                 child: Semantics(liveRegion: true, child: Text(_status!, style: context.text.bodyLarge)),
               ),
+            const SizedBox(height: 28),
+            const SiteLinks(),
           ]),
         ),
       );
