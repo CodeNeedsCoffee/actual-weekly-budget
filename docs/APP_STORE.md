@@ -1,6 +1,6 @@
 # App Store listing
 
-Draft text for App Store Connect, iPhone only. [XCODE_CLOUD.md](XCODE_CLOUD.md) covers the build. Nothing here has been submitted. Placeholders are in `[BRACKETS]`.
+Text entered in App Store Connect, iPhone only. [XCODE_CLOUD.md](XCODE_CLOUD.md) covers the build. Not submitted for review yet. Placeholders are in `[BRACKETS]`.
 `tools/check-store-text.py` checks the lengths against Apple's limits.
 
 ## App information
