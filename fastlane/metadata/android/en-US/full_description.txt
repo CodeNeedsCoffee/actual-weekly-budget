@@ -1,0 +1,14 @@
+Weekly Grind turns the monthly budget you keep in Actual Budget into what is left this week, so you can check before you pay.
+
+* <b>Can I afford it?</b> Type a price, pick a budget and get a straight answer.
+* <b>Sort</b> asks where each new purchase belongs, one at a time.
+* <b>Coming up</b> shows whether your checking account holds until payday, even if pay is late.
+* <b>Weekly wrap-up</b> closes the week. What you left or went over by carries into the next one.
+
+Every change is shown to you first, and you can undo it.
+
+<b>What you need:</b> an Actual Budget server of your own, and the small Weekly Grind bridge running next to it. The bridge is free, open source and in the same repository. The app talks only to your server. To look around first, choose "Try the demo": it uses made-up numbers and needs no server.
+
+No ads, no analytics and no tracking. Your login is kept behind your fingerprint or PIN.
+
+Weekly Grind is an independent app, not made or endorsed by the Actual Budget project.

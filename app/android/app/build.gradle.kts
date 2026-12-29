@@ -23,8 +23,13 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    // Leaves out the dependency list that only Google can read; F-Droid does not accept it.
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
+
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.codeneedscoffee.weeklygrind"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
@@ -49,6 +54,14 @@ android {
         release {
             signingConfig = if (keyProps.isNotEmpty()) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
         }
+    }
+}
+
+// Releases are built for 64-bit ARM phones only. Without this, small libraries from plugins make the app look
+// as if it also runs on other phones, where it could not start.
+androidComponents {
+    onVariants(selector().withBuildType("release")) {
+        it.packaging.jniLibs.excludes.addAll("lib/armeabi-v7a/**", "lib/x86/**", "lib/x86_64/**")
     }
 }
 
