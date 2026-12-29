@@ -125,6 +125,37 @@ void main() {
     d.dispose();
   });
 
+  test('the purchases of a budget add up to what it spent, and can be moved and covered', () async {
+    for (var i = 0; i < 40; i++) {
+      final day = DateTime(2027, 1, 20 + i, 9);
+      clock = () => day;
+      final c = demoClient();
+      Future<void> addsUp() async {
+        for (final b in (await week(c)).values) {
+          final list = await c.purchases(b.id);
+          expect(list.earlier, isEmpty);
+          if (!b.monthly) expect(-list.thisWeek.fold(0, (s, p) => s + p.here), b.spentThisWeek, reason: '${b.name} on $day');
+        }
+      }
+
+      await addsUp();
+      final box = (await c.uncategorized()).items.firstWhere((t) => t.splitSuggestion != null);
+      await c.split(box.id, box.splitSuggestion!.parts);
+      await addsUp();
+      for (final p in (await c.purchases('groceries')).items) {
+        await c.movePurchase(p.id, was: p.parts, to: [DepositPart(categoryId: 'gifts', name: 'Gifts', amount: p.amount)]);
+      }
+      expect((await c.purchases('groceries')).items, isEmpty);
+      await addsUp();
+      final before = await week(c);
+      final log = await c.moveBudget(from: 'gas', to: 'coffee', amount: 500);
+      expect((await week(c))['coffee']!.remainingThisWeek, before['coffee']!.remainingThisWeek + 500);
+      expect((await c.balancingLog()).last.names, ['Gas', 'Coffee']);
+      await c.revertBalancing(log!);
+      expect((await week(c))['gas']!.remainingThisWeek, before['gas']!.remainingThisWeek);
+    }
+  });
+
   test('what it does not know is an error, never a call to the outside', () async {
     await expectLater(DemoBridge().get(Uri.parse('https://example.com/other')).then((r) => r.statusCode), completion(404));
   });
@@ -151,7 +182,9 @@ void main() {
         await t.tap(find.text(page).hitTestable());
         await t.pumpAndSettle();
         expect(t.takeException(), isNull, reason: page);
-        if (page == 'Settings') expect(find.textContaining('You’re in the demo'), findsOneWidget);
+        if (page == 'Settings') {
+          await t.scrollUntilVisible(find.textContaining('You’re in the demo'), 100, scrollable: find.byType(Scrollable).hitTestable().first);
+        }
         await t.pageBack();
         await t.pumpAndSettle();
       }

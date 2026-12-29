@@ -1,6 +1,8 @@
 /// Everything the app says about money, days and shops, in plain words.
 library;
 
+import 'reminders.dart';
+
 /// The clock, replaceable in tests.
 DateTime Function() clock = DateTime.now;
 
@@ -70,6 +72,9 @@ String pastDayInline(DateTime d) {
 
 String clockTime(DateTime d) => '${d.hour % 12 == 0 ? 12 : d.hour % 12}:${d.minute.toString().padLeft(2, '0')} ${d.hour < 12 ? 'AM' : 'PM'}';
 
+/// When a reminder comes: "Sundays around 10:00 AM", "Every day around 7:00 PM". The phone may be some minutes late.
+String planWhen(ReminderPlan p) => '${p.day == 0 ? 'Every day' : '${_days[p.day - 1]}s'} around ${clockTime(DateTime(2000, 1, 1, p.minutes ~/ 60, p.minutes % 60))}';
+
 /// When a saved copy is from: "7:10 AM today", "yesterday at 7:10 PM", "Dec 12".
 String savedWhen(DateTime at) => switch (daysBetween(at, today)) {
       0 => '${clockTime(at)} today',
@@ -93,6 +98,14 @@ String nameList(List<String> names) => switch (names.length) {
       2 => '${names[0]} and ${names[1]}',
       _ => '${names[0]}, ${names[1]} and ${plural(names.length - 2, 'other')}',
     };
+
+/// A bank's note, or null when it only repeats the shop.
+String? usefulNote(String notes, String payee) {
+  final note = notes.replaceAll(RegExp(r'\s+'), ' ').trim();
+  String plain(String s) => s.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+  final n = plain(note);
+  return n.isEmpty || plain(payee).contains(n) || n == plain(shopName(payee)) ? null : note;
+}
 
 final _noise = RegExp(r'^(tst|sq|pp|paypal|pos|debit|purchase|checkcard|recurring)\s*[*\-:]+\s*', caseSensitive: false);
 

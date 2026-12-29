@@ -78,11 +78,12 @@ Buttons are pills, tiles 16 dp, panels 20 dp, the answer 24 dp.
 ## Components
 - **Choice tile:** 56 dp or taller. Solid teal for the usual answer, outlined when selected.
 - **Meter:** how much is used, 6 dp in lists and 16 dp on its own.
-- **Split it:** one deposit over several budgets, an amount for each. Every row says what the budget is over or has left and has one button that fills the amount (Cover it, or The rest). Save waits until all of it has a place.
+- **Purchase list:** what went into a budget, this week first, each with its shop, day and account. Tapping one asks where it should go.
+- **Split it:** one purchase or deposit over several budgets, an amount for each. Every row says what the budget is over or has left and has one button that fills the amount (Cover it, or The rest). Save waits until all of it has a place.
 - **Group heading:** the headings and order from Actual on This week and in Sort's full list. It folds its budgets away and stays folded on that phone; folded, it says how many are over or what is left.
 - **To-do strip:** one line and an arrow, teal or amber, only on This week.
 - **Answer panel:** "Yes", "Yes, but" or "Better not", then one sentence. It stays above the keyboard.
-- **Undo bar:** stays until the next purchase, not on a timer.
+- **Undo bar:** in Sort it stays until the next purchase, not on a timer. It also offers to do the same for others from that shop. Elsewhere a line with Undo stays for ten seconds, and the change can still be put right later.
 - **Done page:** a check mark, what happened, and the way back.
 
 ## Do's and Don'ts

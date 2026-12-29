@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readDeposits, reallocate, splitExisting } from '../src/actual.js';
+import { readDeposits, readPurchases, reallocate, splitExisting } from '../src/actual.js';
 import { splitActions } from '../src/splits.js';
 
 // Enough of Actual to sort, split and merge transactions kept in a list.
@@ -77,14 +77,40 @@ test('a sorted deposit can be split, split differently, and put back in one budg
   assert.deepEqual([now(), f.rows[0].category, f.rows[0].is_parent], [[], 'food', false]);
 });
 
-test('nothing is touched when it changed since, does not add up, or is not a deposit', async () => {
-  const f = fakeActual([deposit(), deposit({ id: 'out', amount: -30000 }), deposit({ id: 'tr', transfer_id: 'x' })]);
+test('nothing is touched when it changed since, does not add up, or is tied to another account', async () => {
+  const f = fakeActual([deposit(), deposit({ id: 'out', starting_balance_flag: true }), deposit({ id: 'tr', transfer_id: 'x' })]);
   const before = structuredClone(f.rows);
   const go = async (id, was, parts) => (await reallocate(f.client, f.internal, id, was, parts)).error;
   assert.equal(await go('d', whole('food'), two), 'changed since');
   assert.equal(await go('d', whole('phone'), [two[0], { categoryId: 'food', amount: 5 }]), 'does not add up');
-  assert.equal(await go('out', whole('phone'), two), 'not a deposit');
-  assert.equal(await go('tr', whole('phone'), two), 'not a deposit');
+  assert.equal(await go('out', whole('phone'), two), 'cannot be moved');
+  assert.equal(await go('tr', whole('phone'), two), 'cannot be moved');
   assert.equal(await go('none', whole('phone'), two), 'not found');
   assert.deepEqual(f.rows, before);
+});
+
+test('a budget lists what went into it this month, with only its own part of a split', async () => {
+  const row = (o) => ({ date: '2026-12-22', amount: -5000, category: 'food', 'category.name': 'Food', imported_payee: 'SHOP', 'account.name': 'Card', ...o });
+  const { client } = fakeActual([
+    row({ id: 'a', notes: 'lunch' }),
+    row({ id: 'other', category: 'home' }),
+    row({ id: 'open', category: null }),
+    row({ id: 'back', amount: 700 }),
+    row({ id: 's', is_parent: true, category: null, amount: -900 }),
+    { id: 's1', parent_id: 's', is_child: true, category: 'food', 'category.name': 'Food', amount: -600 },
+    { id: 's2', parent_id: 's', is_child: true, category: 'home', 'category.name': 'Home', amount: -300 },
+    row({ id: 'loan', transfer_id: 'x' }),
+  ]);
+  const got = await readPurchases(client, 'food', '2026-12-23');
+  assert.deepEqual(got.map((p) => [p.id, p.here, p.amount, p.parts.length, p.fixed]), [['a', -5000, -5000, 1, false], ['back', 700, 700, 1, false], ['s', -600, -900, 2, false], ['loan', -5000, -5000, 1, true]]);
+  assert.equal(got[0].notes, 'lunch');
+});
+
+test('a sorted purchase can be moved and split too', async () => {
+  const f = fakeActual([deposit({ amount: -30000 })]);
+  const minus = (list) => list.map((p) => ({ ...p, amount: -p.amount }));
+  assert.deepEqual(await reallocate(f.client, f.internal, 'd', minus(whole('phone')), minus(two)), { ok: true });
+  assert.deepEqual(f.rows.filter((r) => r.is_child).map((r) => [r.category, r.amount]), [['phone', -17500], ['food', -12500]]);
+  assert.deepEqual(await reallocate(f.client, f.internal, 'd', minus(two), minus(whole('food'))), { ok: true });
+  assert.equal(f.rows[0].category, 'food');
 });

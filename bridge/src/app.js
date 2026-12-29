@@ -73,11 +73,11 @@ export function buildApp({ token, people = [{ id: 'person_1', name: '', token }]
 
   const dateOk = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d ?? '');
 
-  /** What the weekly wrap-ups of a month added to (or took from) each budget. */
+  /** What the weekly wrap-ups of a month, and moves between two budgets, added to (or took from) each budget. */
   function movedIn(month) {
     const moved = new Map();
     for (const e of balancingLog?.entries() ?? []) {
-      if (e.kind !== 'wrap') continue;
+      if (e.kind !== 'wrap' && e.kind !== 'move') continue;
       for (const c of e.cells) if (c.month === month) moved.set(c.categoryId, (moved.get(c.categoryId) ?? 0) + c.to - c.from);
     }
     return moved;
@@ -109,6 +109,34 @@ export function buildApp({ token, people = [{ id: 'person_1', name: '', token }]
     if (!cats.some((c) => c.id === req.params.id)) return reply.code(404).send({ error: 'unknown category' });
     household.setPace(req.params.id, pace);
     return { ok: true };
+  });
+
+  // Moves money for this week from one budget to another. Body: { fromId, toId, amount } in cents. Only a budget counted
+  // by the week can give, and no more than it has left this week and this month. Savings never gives.
+  write('/budgets/move', async (req, reply) => {
+    if (!balancingLog) return reply.code(501).send({ error: 'balancing is not enabled' });
+    const { fromId, toId, amount } = req.body ?? {};
+    if (!Number.isSafeInteger(amount) || amount <= 0 || !fromId || !toId || fromId === toId) {
+      return reply.code(400).send({ error: 'fromId, toId and amount (cents) required' });
+    }
+    await actual.refresh?.();
+    const today = actual.today(), month = today.slice(0, 7);
+    const all = await positions(today);
+    const from = all.find((c) => c.id === fromId), to = all.find((c) => c.id === toId);
+    if (!from || !to) return reply.code(404).send({ error: 'unknown category' });
+    const savings = (fcfg.savingsCategory ?? 'Savings').toLowerCase();
+    if (from.pace !== 'weekly' || from.name.toLowerCase() === savings || Math.min(from.remainingThisWeek, from.monthRemaining) < amount) {
+      return reply.code(409).send({ error: 'it does not have that much left' });
+    }
+    const [now] = await actual.balancingMonths([month], incomeOpts);
+    const cells = [[from, -amount], [to, amount]].map(([c, change]) => {
+      const { budgeted } = now.cats.find((x) => x.id === c.id);
+      return { month, categoryId: c.id, name: c.name, from: budgeted, to: budgeted + change };
+    });
+    const entry = { id: `move-${Date.now()}`, at: new Date().toISOString(), by: req.person.name, kind: 'move', used: {}, moved: amount, cells };
+    const failed = await applyEntry(entry);
+    if (failed) return reply.code(500).send(failed);
+    return { ok: true, logId: entry.id };
   });
 
   app.post('/afford', async (req, reply) => {
@@ -450,7 +478,7 @@ export function buildApp({ token, people = [{ id: 'person_1', name: '', token }]
 
   app.get('/balancing/log', async (req, reply) => {
     if (!balancingLog) return reply.code(501).send({ error: 'balancing is not enabled' });
-    return { entries: balancingLog.entries().map((e) => ({ id: e.id, at: e.at, by: e.by ?? '', kind: e.kind, used: e.used, moved: e.moved ?? 0, cells: e.cells.length })) };
+    return { entries: balancingLog.entries().map((e) => ({ id: e.id, at: e.at, by: e.by ?? '', kind: e.kind, used: e.used, moved: e.moved ?? 0, cells: e.cells.length, names: e.kind === 'move' ? e.cells.map((c) => c.name) : undefined })) };
   });
 
   // Restores the previous budget amounts. A cell someone has changed since is left alone and reported.
@@ -459,9 +487,9 @@ export function buildApp({ token, people = [{ id: 'person_1', name: '', token }]
     const entry = balancingLog.get(req.body?.id);
     if (!entry) return reply.code(404).send({ error: 'no such log entry' });
     await actual.refresh?.();
-    // Wrap-ups pass an amount on, so undoing one passes it back. That stays right when the budget changed since,
+    // Wrap-ups and moves pass an amount on, so undoing one passes it back. That stays right when the budget changed since,
     // for instance by the next week's wrap-up.
-    const byAmount = entry.kind === 'wrap';
+    const byAmount = entry.kind === 'wrap' || entry.kind === 'move';
     const months = [...new Set(entry.cells.map((c) => c.month))];
     const now = months.length ? await actual.balancingMonths(months, incomeOpts) : [];
     const current = new Map(now.flatMap((m) => m.cats.map((c) => [`${m.month}|${c.id}`, c.budgeted])));
@@ -598,8 +626,17 @@ export function buildApp({ token, people = [{ id: 'person_1', name: '', token }]
   // Money that came in during the last 90 days and where it went.
   app.get('/deposits', async () => ({ deposits: await actual.deposits(new Date(Date.parse(actual.today()) - 90 * 86400000).toISOString().slice(0, 10)) }));
 
-  // Puts a deposit into other budgets. Body: { was, parts }, both [{ categoryId, amount }] in cents; `was` is how it was shown.
-  write('/deposits/:id', async (req, reply) => {
+  // What makes up a budget's month so far, and which of it is this week's.
+  app.get('/purchases', async (req, reply) => {
+    const { category } = req.query;
+    const cats = await (actual.knownCategories ?? actual.listCategories)();
+    if (!cats.some((c) => c.id === category)) return reply.code(400).send({ error: 'unknown category' });
+    const today = actual.today();
+    return { week: weekInMonth(today).from, purchases: await actual.purchases(category, today) };
+  });
+
+  // Puts a sorted purchase or deposit into other budgets. Body: { was, parts }, both [{ categoryId, amount }] in cents, signed like the money; `was` is how it was shown.
+  const move = async (req, reply) => {
     const { was, parts } = req.body ?? {};
     try {
       checkAmounts(parts);
@@ -611,10 +648,12 @@ export function buildApp({ token, people = [{ id: 'person_1', name: '', token }]
     if (!parts.every((p) => cats.some((c) => c.id === p.categoryId))) return reply.code(400).send({ error: 'unknown categoryId' });
     await actual.refresh?.(); // a change made elsewhere since must not be overwritten
     const res = await actual.reallocate(req.params.id, was, parts);
-    if (res.error === 'does not add up' || res.error === 'not a deposit') return reply.code(400).send(res);
+    if (res.error === 'does not add up' || res.error === 'cannot be moved') return reply.code(400).send(res);
     if (res.error) return refuse(reply, res, cats);
     return { ok: true };
-  });
+  };
+  write('/deposits/:id', move);
+  write('/purchases/:id', move);
 
   // Body: { parts: [{ categoryId, percent? }] }; one part may omit percent (takes the remainder). Or
   // { parts: [{ categoryId, amount }] } with exact cents, signed like the transaction and adding up to it.

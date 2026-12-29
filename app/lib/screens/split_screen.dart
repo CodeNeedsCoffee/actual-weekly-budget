@@ -6,11 +6,12 @@ import '../data/models.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 
-/// Puts money that came in into one or more budgets, with an amount for each. Pops with the parts, or null.
+/// Puts a purchase, or money that came in, into one or more budgets, with an amount for each. Pops with the parts,
+/// signed like [amount], or null.
 class SplitScreen extends StatefulWidget {
   const SplitScreen({super.key, required this.payee, required this.amount, required this.categories, this.week, this.start = const []});
   final String payee;
-  final int amount; // cents
+  final int amount; // cents, negative for spending
   final List<BudgetCategory> categories;
   final WeekView? week; // to say what each budget is missing
   final List<DepositPart> start; // how it is now, or the likely budget with nothing in it yet
@@ -29,8 +30,10 @@ class _Row {
 class _SplitScreenState extends State<SplitScreen> {
   late final List<_Row> _rows = [
     for (final p in widget.start)
-      if (p.categoryId != null) _Row(p.categoryId!, p.name, p.amount),
+      if (p.categoryId != null && p.amount * widget.amount >= 0) _Row(p.categoryId!, p.name, p.amount.abs()),
   ];
+  bool get _spent => widget.amount < 0;
+  int get _all => widget.amount.abs();
 
   @override
   void dispose() {
@@ -40,7 +43,7 @@ class _SplitScreenState extends State<SplitScreen> {
     super.dispose();
   }
 
-  int get _rest => widget.amount - _rows.fold(0, (s, r) => s + r.cents);
+  int get _rest => _all - _rows.fold(0, (s, r) => s + r.cents);
 
   /// What is left of the budget's month, or null for income and hidden ones.
   int? _left(String id) => widget.week?.budgets.where((b) => b.id == id).firstOrNull?.monthRemaining;
@@ -59,9 +62,9 @@ class _SplitScreenState extends State<SplitScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Split it')),
       body: ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 20), children: [
-        Semantics(header: true, child: Text('Where should the ${money(widget.amount)} go?', style: context.text.headlineMedium)),
+        Semantics(header: true, child: Text(_spent ? 'What was the ${money(_all)} for?' : 'Where should the ${money(_all)} go?', style: context.text.headlineMedium)),
         const SizedBox(height: 10),
-        Text('${shopName(widget.payee)}: each budget gets its part to spend.', style: context.text.bodyLarge),
+        Text('${shopName(widget.payee)}: each budget ${_spent ? 'pays its part' : 'gets its part to spend'}.', style: context.text.bodyLarge),
         const SizedBox(height: 18),
         for (final r in _rows) _part(r, rest),
         const SizedBox(height: 14),
@@ -83,7 +86,7 @@ class _SplitScreenState extends State<SplitScreen> {
                   rest == 0
                       ? 'All of it has a place.'
                       : rest < 0
-                          ? 'That’s ${money(-rest)} more than came in.'
+                          ? 'That’s ${money(-rest)} more than ${_spent ? 'it cost' : 'came in'}.'
                           : '${money(rest)} still needs a place.',
                   textAlign: TextAlign.center,
                   style: context.text.bodyLarge!.copyWith(color: rest < 0 ? context.tones.over : null),
@@ -93,7 +96,7 @@ class _SplitScreenState extends State<SplitScreen> {
               FilledButton(
                 onPressed: rest != 0
                     ? null
-                    : () => Navigator.pop(context, [for (final r in _rows) if (r.cents > 0) DepositPart(categoryId: r.id, name: r.name, amount: r.cents)]),
+                    : () => Navigator.pop(context, [for (final r in _rows) if (r.cents > 0) DepositPart(categoryId: r.id, name: r.name, amount: _spent ? -r.cents : r.cents)]),
                 child: const Text('Save'),
               ),
             ]),
@@ -106,7 +109,7 @@ class _SplitScreenState extends State<SplitScreen> {
   Widget _part(_Row r, int rest) {
     final now = r.cents, left = _left(r.id);
     final over = left != null && left < 0 ? -left : 0;
-    final cover = over > now && over < now + rest; // enough to put it right, with something to spare
+    final cover = !_spent && over > now && over < now + rest; // enough to put it right, with something to spare
     final fill = cover ? over : now + rest;
     final name = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(r.name, style: context.text.titleMedium),

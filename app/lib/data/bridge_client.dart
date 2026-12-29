@@ -182,6 +182,17 @@ class BridgeClient {
   Future<void> reallocate(Deposit d, List<DepositPart> parts) => _post('/deposits/${d.id}', {'was': d.parts, 'parts': parts},
       timeout: const Duration(seconds: 30), conflict: 'It was changed somewhere else since');
 
+  /// What makes up a budget's month so far.
+  Future<PurchaseList> purchases(String budgetId) async => PurchaseList.fromJson(await _getJson('/purchases?category=${Uri.encodeQueryComponent(budgetId)}'));
+
+  /// Puts a sorted purchase into other budgets. Refused when it is no longer as [was] says.
+  Future<void> movePurchase(String id, {required List<DepositPart> was, required List<DepositPart> to}) => _post('/purchases/$id', {'was': was, 'parts': to},
+      timeout: const Duration(seconds: 30), conflict: 'It was changed somewhere else since');
+
+  /// Moves money for this week from one budget to another. Returns the entry that undoes it.
+  Future<String?> moveBudget({required String from, required String to, required int amount}) async =>
+      (await _post('/budgets/move', {'fromId': from, 'toId': to, 'amount': amount}, conflict: 'That budget doesn’t have that much left anymore'))['logId'] as String?;
+
   /// Money between two accounts: links it to its other side, or has a missing side made in [accountId].
   Future<void> transfer(String transactionId, {String? otherId, String? accountId}) => _post(
       '/transactions/$transactionId/transfer', {'otherId': ?otherId, 'accountId': ?accountId},
@@ -296,6 +307,7 @@ class BridgeClient {
   }
 
   static String _serverError(int status) => switch (status) {
+        404 => 'Your server doesn’t know this. It may need an update',
         422 || 501 => 'This isn’t set up on your server yet',
         429 => 'Too many tries. Wait a few minutes',
         _ => 'The server had a problem ($status)',

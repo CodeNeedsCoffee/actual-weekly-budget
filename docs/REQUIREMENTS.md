@@ -10,10 +10,13 @@ Look at something this week and understand whether it is within budget to buy. E
 ### 1. The week
 - Turn monthly budgets into what is left this week. Weeks run Sunday to Saturday and end early when the month does.
 - "Can I afford it?": enter a price and a budget, and get yes, yes but, or better not.
+- When a price does not fit, move what is missing from another budget that has it left this week.
 - Use the balance carried over from earlier months, not only this month's amount.
 
 ### 2. Sorting purchases
 - Sort new purchases one at a time, with as few taps as possible, and show how many are waiting.
+- Sort several purchases from the same shop at once.
+- Show the purchases behind each budget, and move or split one that is already sorted.
 - Split one purchase or deposit over several budgets. Shops that are always split the same way can have a rule.
 - Link the two sides of money that only moved between accounts.
 

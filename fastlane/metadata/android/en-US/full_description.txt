@@ -5,7 +5,7 @@ Weekly Grind turns the monthly budget you keep in Actual Budget into what is lef
 * <b>Coming up</b> shows whether your checking account holds until payday, even if pay is late.
 * <b>Weekly wrap-up</b> closes the week. What you left or went over by carries into the next one.
 
-Every change is shown to you first, and you can undo it.
+Changes to your budget amounts are shown to you first, and you can undo them. A purchase in the wrong budget can be moved.
 
 <b>What you need:</b> an Actual Budget server of your own, and the small Weekly Grind bridge running next to it. The bridge is free, open source and in the same repository. The app talks only to your server. To look around first, choose "Try the demo": it uses made-up numbers and needs no server.
 

@@ -16,9 +16,9 @@ class DemoReminders implements Reminders {
   @override
   Future<void> cancel() async {}
   @override
-  Future<bool> scheduleWeekly(DateTime first, {bool ask = true}) async => true;
+  Future<bool> repeat(Repeating what, DateTime first, {bool daily = false, bool ask = true}) async => true;
   @override
-  Future<void> cancelWeekly() async {}
+  Future<void> cancelRepeating(Repeating what) async {}
 }
 
 class _Budget {
@@ -78,6 +78,11 @@ class DemoBridge extends http.BaseClient {
     },
     _purchase('noodles', 1, -2375, 'TST* NOODLE HOUSE', 'card', suggest: 'eating-out'),
     {
+      ..._purchase('friend', 2, -1800, 'PAYMENT APP 4471', 'checking'),
+      'notes': 'Movie tickets',
+    },
+    _purchase('market-2', 2, -2140, 'SQ *CORNER MARKET #0398', 'checking', suggest: 'groceries'),
+    {
       ..._purchase('payment', 2, -7800, 'Card payment', 'checking'),
       'transfer': {'id': 'received', 'account': 'Rewards card', 'date': _day(-1)},
     },
@@ -106,6 +111,21 @@ class DemoBridge extends http.BaseClient {
     'marketplace': (daysAgo: 9, amount: 1500, payee: 'Marketplace sale', parts: [(id: 'gifts', amount: 1500)]),
   };
 
+  /// What was already sorted this week. It adds up to what each budget starts with as spent.
+  late final _past = <String, ({int daysAgo, int amount, String payee, List<_Part> parts})>{
+    for (final (id, daysAgo, budget, amount, payee) in const [
+      ('p1', 1, 'groceries', -4385, 'SQ *CORNER MARKET #0412'),
+      ('p2', 2, 'groceries', -2435, 'GREEN BASKET #88'),
+      ('p3', 2, 'household', -3640, 'BIG BOX STORE #1187'),
+      ('p4', 1, 'eating-out', -2400, 'TST* TACO CORNER'),
+      ('p5', 0, 'coffee', -520, 'SQ *BEAN THERE'),
+      ('p6', 2, 'coffee', -600, 'SQ *BEAN THERE'),
+      ('p7', 1, 'gas', -1900, 'FUEL STOP 214'),
+      ('p8', 2, 'shopping', -1500, 'BOOK NOOK'),
+    ])
+      id: (daysAgo: daysAgo, amount: amount, payee: payee, parts: [(id: budget, amount: amount)]),
+  };
+
   Map<String, Object?>? _wrapped; // what was decided about last week
   int _moves = 0;
   final _undo = <String, void Function()>{};
@@ -126,6 +146,9 @@ class DemoBridge extends http.BaseClient {
   static DateTime _add(DateTime d, int days) => DateTime(d.year, d.month, d.day + days);
   static String _day(int fromToday) => _iso(_add(today, fromToday));
   static String get _lastMonth => _iso(DateTime(today.year, today.month - 1)).substring(0, 7);
+
+  /// The first day of this week: Sunday, or the first of the month.
+  static DateTime get _weekStart => _add(_lastWeekEnd, 1);
 
   /// The last day of the week before: weeks start on Sunday, and with the month.
   static DateTime get _lastWeekEnd {
@@ -170,6 +193,7 @@ class DemoBridge extends http.BaseClient {
                 },
             ],
           },
+        '/purchases' => _listed(u.queryParameters['category']!),
         '/wrap' => _wrap(),
         '/forecast' => _forecast(),
         '/payoff' => {'card': 'Rewards card', 'cardOwed': 42800, 'safeNow': 0, 'safeTotal': 42800, 'afterIncome': 42800, 'incomeLateDays': 7},
@@ -191,6 +215,29 @@ class DemoBridge extends http.BaseClient {
         '/sync/status' => _banks(),
         _ => null,
       };
+
+  Map<String, Object?> _listed(String budget) {
+    // Early in the week the made-up days would fall in the week before, where their amounts do not belong.
+    String day(int daysAgo) {
+      final d = _add(today, -daysAgo);
+      return _iso(d.isBefore(_weekStart) ? _weekStart : d);
+    }
+
+    final all = [
+      for (final p in _purchases)
+        if (_sorted[p['id']] case final parts? when parts.isNotEmpty) {...p, 'date': day(daysBetween(DateTime.parse(p['date']! as String), today)), 'parts': parts},
+      for (final MapEntry(key: id, value: p) in _past.entries)
+        {'id': id, 'date': day(p.daysAgo), 'amount': p.amount, 'payee': p.payee, 'account': 'Rewards card', 'parts': p.parts},
+    ]..sort((a, b) => (b['date']! as String).compareTo(a['date']! as String));
+    int here(Map<String, Object?> p) => (p['parts']! as List<_Part>).fold(0, (s, x) => s + (x.id == budget ? x.amount : 0));
+    return {
+      'week': _iso(_weekStart),
+      'purchases': [
+        for (final p in all)
+          if (here(p) != 0) {...p, 'here': here(p), 'parts': [for (final x in p['parts']! as List<_Part>) {'categoryId': x.id, 'name': _name(x.id), 'amount': x.amount}]},
+      ],
+    };
+  }
 
   Map<String, Object?> _week(_Budget b) {
     final allowance = b.monthly ? b.left + b.spent : b.usual + b.carry;
@@ -381,6 +428,25 @@ class DemoBridge extends http.BaseClient {
         parts.forEach(_spend);
         _deposits[id] = (daysAgo: d.daysAgo, amount: d.amount, payee: d.payee, parts: parts);
         return _done;
+      case ['purchases', final id]:
+        final parts = [for (final p in body['parts'] as List) (id: (p as Map)['categoryId'] as String?, amount: p['amount'] as int)];
+        final past = _past[id];
+        for (final p in past?.parts ?? _sorted[id]!) {
+          _spend(p, back: true);
+        }
+        parts.forEach(_spend);
+        if (past != null) {
+          _past[id] = (daysAgo: past.daysAgo, amount: past.amount, payee: past.payee, parts: parts);
+        } else {
+          _sorted[id] = parts;
+        }
+        return _done;
+      case ['budgets', 'move']:
+        final m = (from: body['fromId'] as String, to: body['toId'] as String, amount: body['amount'] as int);
+        _give(m);
+        final id = _remember('move', m.amount, () => _give((from: m.to, to: m.from, amount: m.amount)));
+        _log.last['names'] = [_name(m.from), _name(m.to)];
+        return {'ok': true, 'logId': id};
       case ['budgets', final id, 'pace']:
         final b = _budget(id), monthly = body['pace'] == 'monthly';
         if (b.monthly != monthly) {

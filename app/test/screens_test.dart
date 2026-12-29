@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:weekly_budget/data/app_data.dart';
 import 'package:weekly_budget/data/cache.dart';
 import 'package:weekly_budget/data/format.dart';
 import 'package:weekly_budget/data/models.dart';
+import 'package:weekly_budget/data/reminders.dart';
 import 'package:weekly_budget/screens/ahead_screen.dart';
 import 'package:weekly_budget/screens/home_shell.dart';
 import 'package:weekly_budget/theme.dart';
@@ -75,8 +77,8 @@ void main() {
     await tap(t, 'Yes, cover it all');
     expect(bridge.sent.single, '/wrap/apply {"to":"2026-12-19","moves":[{"fromId":"Groceries","toId":"Eating out","amount":4500}]}');
     expect(seen('Last week is covered'), findsOneWidget);
-    await tap(t, 'Remind me on Sundays');
-    expect(reminders.weekly, DateTime(2026, 12, 27, 10));
+    await tap(t, 'Remind me every week');
+    expect(reminders.repeating[Repeating.wrap]?.$1, DateTime(2026, 12, 27, 10));
     await tap(t, 'Undo');
     expect(bridge.sent.last, '/balancing/revert {"id":"wrap"}');
     expect(seen('Cover it?'), findsOneWidget);
@@ -257,7 +259,6 @@ void main() {
     await start(t);
     await tap(t, '3 purchases to sort');
     await tap(t, 'Skip for now');
-    expect(find.text('Split it'), findsNothing); // only for money that came in
     await tap(t, 'Skip for now');
     await tap(t, 'Split it');
     expect(seen(r'$18.99 still needs a place'), findsOneWidget);
@@ -368,6 +369,138 @@ void main() {
     expect(seen('These numbers are from'), findsNothing);
   });
 
+  testWidgets('a budget lists its purchases, and a wrong one can be moved, split and put back', (t) async {
+    await start(t);
+    await tap(t, 'Eating out');
+    await tap(t, 'See what it went to');
+    expect(seen('Noodle House'), findsOneWidget);
+    expect(seen('Lunch with Kim'), findsOneWidget);
+    expect(seen(r'$23.75 spent'), findsOneWidget);
+    expect(seen('Earlier this month'), findsOneWidget);
+    await tap(t, 'Loan'); // tied to another account
+    expect(seen('change it in Actual'), findsOneWidget);
+    await tap(t, 'Noodle House');
+    expect(seen('Now in Eating out.'), findsOneWidget);
+    await tap(t, 'Coffee');
+    expect(bridge.sent.last, '/purchases/p {"was":[{"categoryId":"Eating out","amount":-2375}],"parts":[{"categoryId":"Coffee","amount":-2375}]}');
+    expect(seen('Moved to Coffee'), findsOneWidget);
+    expect(seen('Noodle House'), findsNothing);
+    await tap(t, 'Undo');
+    expect(bridge.sent.last, '/purchases/p {"was":[{"categoryId":"Coffee","amount":-2375}],"parts":[{"categoryId":"Eating out","amount":-2375}]}');
+    await tap(t, 'Noodle House');
+    await tap(t, 'Split it');
+    expect(seen(r'What was the $23.75 for?'), findsOneWidget);
+    await t.enterText(find.byType(TextField), '20');
+    await t.pumpAndSettle();
+    await tap(t, 'Add a budget');
+    await tap(t, 'Coffee');
+    await t.tap(find.text('The rest').at(1));
+    await t.pumpAndSettle();
+    await tap(t, 'Save');
+    expect(bridge.sent.last, endsWith('"parts":[{"categoryId":"Eating out","amount":-2000},{"categoryId":"Coffee","amount":-375}]}'));
+    expect(seen(r'Part of $23.75'), findsOneWidget);
+  });
+
+  testWidgets('a move that fails says so and leaves the purchase', (t) async {
+    await start(t);
+    await tap(t, 'Eating out');
+    await tap(t, 'See what it went to');
+    await tap(t, 'Noodle House');
+    bridge.failWrites = true;
+    await tap(t, 'Coffee');
+    expect(seen('Moved'), findsNothing);
+    expect(find.text('Undo').hitTestable(), findsNothing);
+    expect(seen('Noodle House'), findsOneWidget);
+  });
+
+  testWidgets('any purchase can be split while sorting', (t) async {
+    await start(t);
+    await tap(t, 'Sort');
+    await tap(t, 'Split it');
+    await t.enterText(find.byType(TextField), '60');
+    await t.pumpAndSettle();
+    await tap(t, 'Add a budget');
+    await tap(t, 'Gas');
+    await t.tap(find.text('The rest').at(1));
+    await t.pumpAndSettle();
+    await tap(t, 'Save');
+    expect(bridge.sent, ['/transactions/1/split {"parts":[{"categoryId":"Groceries","amount":-6000},{"categoryId":"Gas","amount":-418}]}']);
+  });
+
+  testWidgets('others from the same shop follow in one tap, and one undo brings them back', (t) async {
+    await start(t, with_: FakeBridge()..again = 2);
+    await tap(t, 'Sort');
+    expect(seen('Note:'), findsNothing);
+    await tap(t, 'Groceries');
+    expect(seen('Note: Party snacks'), findsOneWidget);
+    await tap(t, 'Do the same for 2 more from Corner Market');
+    expect([for (final s in bridge.sent) s.split(' ').first], ['/transactions/1/category', '/transactions/again0/category', '/transactions/again1/category']);
+    expect(seen('Saved 2 to Groceries'), findsOneWidget);
+    expect(seen('Big Box Store'), findsOneWidget);
+    await tap(t, 'Undo');
+    expect(bridge.sent.where((s) => s.contains('uncategorize')).length, 2);
+    expect(seen('Note: Party snacks'), findsOneWidget);
+    expect(seen('Saved to Groceries'), findsOneWidget);
+  });
+
+  testWidgets('what a price is missing can come from another budget', (t) async {
+    await start(t);
+    await tap(t, 'Can I afford it?');
+    await t.enterText(find.byType(TextField), '10');
+    await t.pumpAndSettle();
+    await tap(t, 'Coffee');
+    expect(seen('Yes, but'), findsOneWidget);
+    await tap(t, r'Cover the missing $6.50');
+    expect(find.text('Rent'), findsNothing);
+    expect(find.text('Electric'), findsNothing); // bills are not asked
+    await tap(t, 'Groceries');
+    expect(seen(r'Groceries keeps $49 until Saturday'), findsOneWidget);
+    await tap(t, r'Move $6.50');
+    expect(bridge.sent.last, '/budgets/move {"fromId":"Groceries","toId":"Coffee","amount":650}');
+    expect(seen(r'Moved $6.50 to Coffee'), findsOneWidget);
+    await tap(t, 'Undo');
+    expect(bridge.sent.last, '/balancing/revert {"id":"move"}');
+    await t.enterText(find.byType(TextField), '900000');
+    await t.pumpAndSettle();
+    expect(seen('Cover the missing'), findsNothing); // nobody has that
+  });
+
+  testWidgets('reminders can be set for another day, and are kept', (t) async {
+    final cache = _Memory();
+    await start(t, with_: FakeBridge(cache: cache));
+    await tap(t, 'More');
+    await tap(t, 'Settings');
+    await tap(t, 'Sort new purchases');
+    expect(reminders.repeating[Repeating.sort], (DateTime(2026, 12, 23, 19), true));
+    await tap(t, 'Every day');
+    await t.tap(find.text('Tuesday').last);
+    await t.pumpAndSettle();
+    expect(reminders.repeating[Repeating.sort], (DateTime(2026, 12, 29, 19), false));
+    await t.pumpWidget(const SizedBox());
+    await start(t, with_: FakeBridge(cache: cache));
+    expect(reminders.repeating[Repeating.sort], (DateTime(2026, 12, 29, 19), false));
+    expect(reminders.repeating[Repeating.wrap], isNull);
+    await tap(t, 'More');
+    await tap(t, 'Settings');
+    await tap(t, 'Sort new purchases');
+    expect(reminders.repeating, isEmpty);
+  });
+
+  test('a Sunday reminder from an older version stays on, and the next time is right', () async {
+    const sunday = ReminderPlan(day: 7, minutes: 600), daily = ReminderPlan(day: 0, minutes: 420);
+    expect(sunday.next(DateTime(2026, 12, 27, 9)), DateTime(2026, 12, 27, 10));
+    expect(sunday.next(DateTime(2026, 12, 27, 10)), DateTime(2027, 1, 3, 10));
+    expect(daily.next(DateTime(2026, 12, 31, 8)), DateTime(2027, 1, 1, 7));
+    final cache = _Memory(), b = FakeBridge(cache: cache), r = FakeReminders();
+    await cache.put('${b.client.baseUrl}#phone', '{"closed":["Home"],"sundays":true}');
+    final d = AppData(b.client, reminders: r);
+    await d.loadAll();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(r.repeating[Repeating.wrap], (DateTime(2026, 12, 27, 10), false));
+    expect(d.closed, {'Home'});
+    d.dispose();
+  });
+
   testWidgets('everything fits with very large text on a small phone', (t) async {
     await start(t, text: 2, size: const Size(360, 640));
     for (final tab in ['Sort', 'Coming up', 'More']) {
@@ -385,6 +518,32 @@ void main() {
     await tap(t, 'Transfer from friends');
     await tap(t, 'Add a budget');
     await tap(t, 'Shopping');
+    for (var i = 0; i < 2; i++) {
+      await t.pageBack();
+      await t.pumpAndSettle();
+    }
+    await tap(t, 'Settings');
+    await tap(t, 'Sort new purchases');
+    await t.pageBack();
+    await t.pumpAndSettle();
+    await tap(t, 'This week');
+    await tap(t, 'Eating out');
+    await tap(t, 'See what it went to');
+    await tap(t, 'Noodle House');
+    await tap(t, 'Split it');
+    for (var i = 0; i < 4; i++) {
+      await t.pageBack();
+      await t.pumpAndSettle();
+    }
+    await tap(t, 'Can I afford it?');
+    await t.enterText(find.byType(TextField), '10');
+    await t.pumpAndSettle();
+    await tap(t, 'Coffee');
+    await t.ensureVisible(find.text(r'Cover the missing $6.50')); // the answer scrolls by itself
+    await t.pumpAndSettle();
+    await tap(t, r'Cover the missing $6.50');
+    await tap(t, 'Groceries');
+    await tap(t, r'Move $6.50');
   });
 
   test('the forecast is put into words', () {

@@ -19,9 +19,10 @@ class Choice {
 }
 
 class SortStep {
-  SortStep(this.item, this.choice);
+  SortStep(this.item, this.choice, {this.batch});
   final InboxTransaction item;
   final Choice? choice; // null = skipped
+  final int? batch; // sorted along with others from the same shop, and undone with them
 }
 
 /// Goes through the purchases one at a time. Choices are saved in the background, in order, so the next
@@ -80,8 +81,50 @@ class Sorter extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The other purchases from the shop that was sorted last, when it went to one budget.
+  List<InboxTransaction> get alike {
+    final last = log.lastOrNull;
+    if (last?.choice?.categoryId == null) return const [];
+    final shop = shopName(last!.item.payee).toLowerCase();
+    return [
+      for (final t in queue)
+        if (shopName(t.payee).toLowerCase() == shop &&
+            (t.amount < 0) == (last.item.amount < 0) &&
+            t.transfer == null &&
+            t.statement == null &&
+            !(t.splitSuggestion?.fromStatement ?? false))
+          t,
+    ];
+  }
+
+  /// Puts [alike] in the same budget.
+  void pickAlike() {
+    final same = alike;
+    if (same.isEmpty) return;
+    final choice = log.last.choice!, batch = log.length;
+    problem = null;
+    for (final t in same) {
+      queue.remove(t);
+      log.add(SortStep(t, choice, batch: batch));
+      _want[t.id] = choice;
+      _settle(t);
+    }
+    notifyListeners();
+  }
+
+  /// How many the last step sorted at once.
+  int get lastCount => log.lastOrNull?.batch == null ? 1 : log.where((s) => s.batch == log.last.batch).length;
+
   void undo() {
     if (log.isEmpty) return;
+    final batch = log.last.batch;
+    do {
+      _undoOne();
+    } while (batch != null && log.lastOrNull?.batch == batch);
+    notifyListeners();
+  }
+
+  void _undoOne() {
     final last = log.removeLast();
     problem = null;
     queue.insert(0, last.item);
@@ -91,7 +134,6 @@ class Sorter extends ChangeNotifier {
       _want.remove(last.item.id);
       _settle(last.item);
     }
-    notifyListeners();
   }
 
   /// Goes back to the skipped ones.

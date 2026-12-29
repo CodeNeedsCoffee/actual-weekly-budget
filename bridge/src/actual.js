@@ -203,14 +203,49 @@ export async function readDeposits(client, since) {
   return out;
 }
 
-// Puts a deposit that is already sorted into other categories: one, or several with an amount each. `was` is what the
-// caller saw; when the deposit is no longer like that, someone changed it since and it is left alone.
+// What makes up one category's month up to the end of this week, newest first: purchases, and money that came back.
+// `here` is the part in this category, `parts` is all of it. `fixed` ones are tied to another account, or are an
+// opening balance, so they cannot be moved.
+export async function readPurchases(client, categoryId, today) {
+  const { data } = await client.runQuery(
+    client
+      .q('transactions')
+      .filter({ date: { $gte: monthBounds(today).start, $lte: weekInMonth(today).to }, 'account.offbudget': false })
+      .select(['id', 'date', 'amount', 'category', 'category.name', 'is_parent', 'is_child', 'parent_id', 'transfer_id', 'payee.name', 'imported_payee', 'account.name', 'starting_balance_flag', 'notes'])
+      .orderBy({ date: 'desc' })
+      .options({ splits: 'all' }),
+  );
+  const children = new Map();
+  for (const t of data) if (t.is_child) children.set(t.parent_id, [...(children.get(t.parent_id) ?? []), t]);
+  const out = [];
+  for (const t of data) {
+    if (t.is_child) continue;
+    const parts = t.is_parent ? children.get(t.id) ?? [] : [t];
+    const here = parts.filter((p) => p.category === categoryId);
+    if (!here.length) continue;
+    out.push({
+      id: t.id,
+      date: t.date,
+      amount: t.amount,
+      here: here.reduce((s, p) => s + p.amount, 0),
+      payee: t.imported_payee || t['payee.name'] || parts[0]['payee.name'] || '',
+      account: t['account.name'],
+      notes: t.notes ?? '',
+      parts: parts.map((p) => ({ categoryId: p.category ?? null, name: p['category.name'] ?? null, amount: p.amount })),
+      fixed: !t.amount || !!t.starting_balance_flag || !!t.transfer_id || parts.some((p) => p.transfer_id),
+    });
+  }
+  return out;
+}
+
+// Puts a purchase or deposit that is already sorted into other categories: one, or several with an amount each. `was`
+// is what the caller saw; when it is no longer like that, someone changed it since and it is left alone.
 export async function reallocate(client, internal, id, was, parts) {
   const read = async (f) => (await client.runQuery(client.q('transactions').filter(f).select(['*']).options({ splits: 'all' }))).data;
   const t = (await read({ id })).find((x) => x.id === id);
   if (!t) return { error: 'not found' };
   const now = t.is_parent ? await read({ parent_id: id }) : [t];
-  if (t.is_child || t.amount <= 0 || t.transfer_id || now.some((p) => p.transfer_id)) return { error: 'not a deposit' };
+  if (t.is_child || !t.amount || t.starting_balance_flag || t.transfer_id || now.some((p) => p.transfer_id)) return { error: 'cannot be moved' };
   const print = (list, category) => list.map((p) => `${p[category] ?? ''}:${p.amount}`).sort().join();
   if (print(now, 'category') !== print(was, 'categoryId')) return { error: 'changed since' };
   if (!addsUp(parts, t.amount)) return { error: 'does not add up' };
@@ -396,6 +431,7 @@ export async function createActual(cfg) {
     uncategorize: (id, expected) => uncategorizeExisting(api, apiCjs.internal, id, expected),
     splitTransaction: (id, parts) => splitExisting(api, apiCjs.internal, id, parts),
     deposits: (since) => readDeposits(api, since),
+    purchases: (categoryId, today) => readPurchases(api, categoryId, today),
     reallocate: (id, was, parts) => reallocate(api, apiCjs.internal, id, was, parts),
     linkTransfer: (id, other) => linkTransfer(api, apiCjs.internal, id, other),
     unlinkTransfer: (id, undo) => unlinkTransfer(api, apiCjs.internal, id, undo),

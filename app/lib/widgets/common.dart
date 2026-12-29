@@ -7,9 +7,15 @@ import '../theme.dart';
 /// Pushes a screen with the platform's own transition.
 Future<void> open(BuildContext context, Widget screen) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
 
-void say(BuildContext context, String message) => ScaffoldMessenger.of(context)
+/// A line at the bottom. With [undo] it stays long enough to change your mind.
+void say(BuildContext context, String message, {VoidCallback? undo}) => ScaffoldMessenger.of(context)
   ..clearSnackBars()
-  ..showSnackBar(SnackBar(content: Text(message)));
+  ..showSnackBar(SnackBar(
+    content: Text(message),
+    duration: Duration(seconds: undo == null ? 4 : 10),
+    persist: false,
+    action: undo == null ? null : SnackBarAction(label: 'Undo', onPressed: undo),
+  ));
 
 /// A rounded area that groups one thought.
 class Panel extends StatelessWidget {

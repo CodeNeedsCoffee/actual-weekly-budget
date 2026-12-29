@@ -77,8 +77,8 @@ class MoreScreen extends StatelessWidget {
               _Row(
                 icon: Icons.tune,
                 title: 'Settings',
-                note: 'Light or dark, connection',
-                onTap: () => open(context, SettingsScreen(client: data.client, me: data.me, onDisconnect: onDisconnect)),
+                note: 'Reminders, light or dark, connection',
+                onTap: () => open(context, SettingsScreen(data: data, onDisconnect: onDisconnect)),
               ),
             ])),
           );

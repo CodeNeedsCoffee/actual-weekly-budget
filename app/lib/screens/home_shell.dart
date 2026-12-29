@@ -62,7 +62,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   void _disconnect() {
     if (_data.reminderSet != null) _data.cancelReminder();
-    if (_data.sundays) _data.remindSundays(false);
+    for (final MapEntry(key: what, value: p) in _data.plans.entries.toList()) {
+      if (p.on) _data.setPlan(what, p.having(on: false));
+    }
     widget.onDisconnect?.call();
   }
 

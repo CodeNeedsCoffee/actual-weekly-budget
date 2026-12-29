@@ -107,6 +107,11 @@ class _SortScreenState extends State<SortScreen> {
       Text(shopName(t.payee), maxLines: 3, overflow: TextOverflow.ellipsis, style: context.text.headlineSmall),
       Text(incoming ? '+${money(t.amount)}' : money(t.amount.abs()), style: context.text.displaySmall!.copyWith(color: incoming ? context.tones.good : null)),
       Text('${pastDay(DateTime.parse(t.date))}${t.account.isEmpty ? '' : ', ${incoming ? 'into' : 'from'} ${t.account}'}', style: muted),
+      if (usefulNote(t.notes, t.payee) case final note?)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text('Note: $note', maxLines: 4, overflow: TextOverflow.ellipsis, style: context.text.bodyLarge),
+        ),
       if (match != null && !moved)
         Padding(
           padding: const EdgeInsets.only(top: 14),
@@ -168,7 +173,7 @@ class _SortScreenState extends State<SortScreen> {
           TextButton(onPressed: () => setState(() => _movedFor = null), child: const Text('It’s not a transfer'))
         else ...[
           TextButton(onPressed: () => setState(() => _allFor = all ? null : t.id), child: Text(all ? 'Show fewer' : 'Something else')),
-          if (incoming) TextButton(onPressed: () => _split(t, cats), child: const Text('Split it')),
+          TextButton(onPressed: () => _split(t, cats), child: const Text('Split it')),
           if (match == null && accounts.isNotEmpty) TextButton(onPressed: () => setState(() => _movedFor = t.id), child: const Text('It’s a transfer')),
         ],
         TextButton(onPressed: _sorter.skip, child: const Text('Skip for now')),
@@ -176,7 +181,7 @@ class _SortScreenState extends State<SortScreen> {
     ]);
   }
 
-  /// A deposit for more than one budget. The usual one is there to start with.
+  /// A purchase or deposit for more than one budget. The usual one is there to start with.
   Future<void> _split(InboxTransaction t, List<BudgetCategory> cats) async {
     final usual = t.suggestion;
     final parts = await Navigator.of(context).push(MaterialPageRoute<List<DepositPart>>(
@@ -197,6 +202,8 @@ class _SortScreenState extends State<SortScreen> {
   /// What happened to the last purchase, with Undo. It stays until the next one, so there is no rush.
   Widget _bar(BuildContext context) {
     final last = _sorter.log.lastOrNull;
+    final alike = _sorter.problem == null ? _sorter.alike.length : 0, many = _sorter.lastCount;
+    final what = many > 1 ? '$many ' : '';
     final text = _sorter.problem ??
         (last!.choice == null
             ? 'Skipped'
@@ -205,21 +212,28 @@ class _SortScreenState extends State<SortScreen> {
                     ? 'Saved as a transfer'
                     : 'Saving as a transfer…'
                 : _sorter.isSaved(last.item)
-                ? 'Saved to ${last.choice!.label}'
-                : 'Saving to ${last.choice!.label}…');
+                ? 'Saved ${what}to ${last.choice!.label}'
+                : 'Saving ${what}to ${last.choice!.label}…');
     final fg = context.scheme.onInverseSurface;
     return Container(
       margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
       constraints: const BoxConstraints(minHeight: 56),
       padding: const EdgeInsets.fromLTRB(18, 4, 4, 4),
       decoration: BoxDecoration(color: context.scheme.inverseSurface, borderRadius: BorderRadius.circular(12)),
-      child: Row(children: [
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [Row(children: [
         Expanded(child: Semantics(liveRegion: true, child: Text(text, style: context.text.bodyMedium!.copyWith(color: fg)))),
         if (last != null && _sorter.problem == null)
           TextButton(
             onPressed: _sorter.undo,
             style: TextButton.styleFrom(foregroundColor: context.scheme.inversePrimary),
             child: const Text('Undo'),
+          ),
+        ]),
+        if (alike > 0)
+          TextButton(
+            onPressed: _sorter.pickAlike,
+            style: TextButton.styleFrom(foregroundColor: context.scheme.inversePrimary, padding: EdgeInsets.zero, alignment: AlignmentDirectional.centerStart),
+            child: Text('Do the same for ${alike == 1 ? 'one more' : '$alike more'} from ${shopName(last!.item.payee)}'),
           ),
       ]),
     );

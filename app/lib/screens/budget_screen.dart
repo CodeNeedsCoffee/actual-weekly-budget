@@ -8,6 +8,7 @@ import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/states.dart';
 import 'afford_screen.dart';
+import 'purchases_screen.dart';
 
 /// One budget: what is left this week, and what that means for the month.
 class BudgetScreen extends StatefulWidget {
@@ -83,7 +84,15 @@ class _BudgetScreenState extends State<BudgetScreen> {
         if (b.carry.abs() >= 100) _Line(b.carry < 0 ? 'Over from earlier weeks' : 'Left from earlier weeks', b.carry, signed: true),
         _Line('Spent this week', -b.spentThisWeek, signed: true),
       ],
-      const SizedBox(height: 24),
+      const SizedBox(height: 10),
+      ListTile(
+        contentPadding: EdgeInsets.zero,
+        title: Text('See what it went to', style: context.text.titleMedium),
+        subtitle: Text('Purchases in $month', style: muted),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => open(context, PurchasesScreen(data: data, budgetId: id, name: b.name)),
+      ),
+      const SizedBox(height: 14),
       Panel(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           if (!b.monthly) Text(monthLine, style: context.text.titleMedium!.copyWith(fontWeight: FontWeight.w700)),

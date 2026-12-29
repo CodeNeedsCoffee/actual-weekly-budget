@@ -133,6 +133,33 @@ try {
   assert.equal((await call('Ben', 'POST', `${at}/uncategorize`, { split: true })).status, 200);
   assert.deepEqual(await inbox('Ann'), before);
 
+  // A sorted purchase shows in its budget, and can be moved and split from there.
+  const listed = async (id) => (await call('Ann', 'GET', `/purchases?category=${id}`)).body.purchases.filter((p) => p.id === shop.id).map((p) => [p.here, p.parts.length, p.fixed]);
+  const one = (categoryId) => [{ categoryId, amount: -8241 }], halves = [{ categoryId: food, amount: -8000 }, { categoryId: home, amount: -241 }];
+  assert.equal((await call('Ann', 'POST', `${at}/category`, { categoryId: food })).status, 200);
+  assert.deepEqual([await listed(food), await listed(home)], [[[-8241, 1, false]], []]);
+  assert.equal((await call('Ben', 'POST', `/purchases/${shop.id}`, { was: one(food), parts: halves })).status, 200);
+  assert.deepEqual([await listed(food), await listed(home)], [[[-8000, 2, false]], [[-241, 2, false]]]);
+  assert.equal((await call('Ann', 'POST', `/purchases/${shop.id}`, { was: one(food), parts: one(home) })).status, 409);
+  assert.equal((await call('Ann', 'POST', `/purchases/${shop.id}`, { was: halves, parts: one(home) })).status, 200);
+  assert.deepEqual([await listed(food), await listed(home)], [[], [[-8241, 1, false]]]);
+  assert.equal((await call('Ann', 'POST', `${at}/uncategorize`, { categoryId: home })).status, 200);
+  assert.deepEqual(await inbox('Ann'), before);
+
+  // Money for this week from one budget to another, and back.
+  {
+    const week = async () => (await call('Ann', 'GET', '/weekly')).body.categories.map((c) => [c.id, c.remainingThisWeek, c.usual]);
+    const start = await week();
+    const room = start.find(([id]) => id === food)[1];
+    const moved = await call('Ann', 'POST', '/budgets/move', { fromId: food, toId: home, amount: 500 });
+    assert.equal(moved.status, room >= 500 ? 200 : 409);
+    if (moved.status === 200) {
+      assert.deepEqual(await week(), start.map(([id, left, usual]) => [id, left + (id === food ? -500 : 500), usual]));
+      assert.equal((await call('Ben', 'POST', '/balancing/revert', { id: moved.body.logId })).status, 200);
+      assert.deepEqual(await week(), start);
+    }
+  }
+
   // A deposit over several budgets by exact amounts, then differently, then all in one, then back in the inbox.
   const paid = before.find((t) => t.amount === 30000);
   const amounts = (a, b) => [{ categoryId: food, amount: a }, { categoryId: home, amount: b }];

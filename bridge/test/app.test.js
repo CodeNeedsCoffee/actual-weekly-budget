@@ -45,6 +45,7 @@ const fake = {
   // Nov 22 to 28 is $70 of a $300 month; $210 went before it.
   categories: async () => [{ id: 'c1', name: 'Groceries', group: 'Food', budgeted: 30000, balance: 8000, spent: -22000, before: -21000, thisWeek: -1000, earlier: [] }],
   accounts: async () => [{ id: 'chk', name: 'Checking' }, { id: 'sav', name: 'Savings' }],
+  purchases: async (id, today) => (fake.listed = [id, today], []),
   deposits: async (since) => (fake.since = since, []),
   reallocate: async (id, was, parts) => (id === 'moved' ? { error: 'changed since' } : id === 'off' ? { error: 'does not add up' } : (fake.reallocated = [id, was, parts], { ok: true })),
   linkTransfer: async (id, other) => (id === 'taken' ? { error: 'already sorted', categoryId: null } : other.otherId === 'odd' ? { error: 'does not match' } : (fake.linked = [id, other], { ok: true, undo: { otherId: other.otherId, payee: 'p' } })),
@@ -482,4 +483,52 @@ test('a deposit can be put into several budgets, and is refused when unclear or 
   assert.equal(await post('d', { parts }), 400);
   assert.equal(await post('d', { was, parts: [] }), 400);
   assert.equal(await post('d', { was, parts: [{ categoryId: 'zz', amount: 30000 }] }), 400);
+});
+
+test('a budget lists its purchases, and one can be moved like a deposit', async () => {
+  const a = app();
+  const res = await a.inject({ method: 'GET', url: '/purchases?category=c1', headers: auth });
+  assert.deepEqual(res.json(), { week: '2026-11-22', purchases: [] });
+  assert.deepEqual(fake.listed, ['c1', '2026-11-24']);
+  assert.equal((await a.inject({ method: 'GET', url: '/purchases?category=zz', headers: auth })).statusCode, 400);
+  const was = [{ categoryId: 'c1', amount: -4200 }], parts = [{ categoryId: 'c2', amount: -4200 }];
+  assert.equal((await a.inject({ method: 'POST', url: '/purchases/p', headers: auth, payload: { was, parts } })).statusCode, 200);
+  assert.deepEqual(fake.reallocated, ['p', was, parts]);
+});
+
+test('money moves between two budgets for this week, and comes back with undo', async () => {
+  const cats = [
+    { id: 'c1', name: 'Groceries', group: 'Food', budgeted: 30000, spent: -22000, before: -21000, thisWeek: -1000 },
+    { id: 'c2', name: 'Shopping', group: 'Misc', budgeted: 30000, spent: -10000, before: -10000, thisWeek: 0 },
+    { id: 'c3', name: 'Rent', group: 'Bills', budgeted: 90000, spent: 0, before: 0, thisWeek: 0 },
+    { id: 'c4', name: 'Savings', group: 'Misc', budgeted: 90000, spent: 0, before: 0, thisWeek: 0 },
+  ];
+  const actual = {
+    ...fake,
+    categories: async () => cats.map((c) => ({ ...c, balance: c.budgeted + c.spent, earlier: [] })),
+    balancingMonths: async () => [{ month: '2026-11', surplus: 0, cats }],
+    setBudget: async (month, id, cents) => { cats.find((c) => c.id === id).budgeted = cents; },
+  };
+  const a = buildApp({ token: 'tok1', actual, balancingLog: createLog(join(mkdtempSync(join(tmpdir(), 'move-')), 'log.json')) });
+  const post = async (url, payload) => a.inject({ method: 'POST', url, headers: auth, payload });
+  const week = async () => Object.fromEntries((await a.inject({ method: 'GET', url: '/weekly', headers: auth })).json().categories.map((c) => [c.id, c]));
+  const before = await week();
+  const done = await post('/budgets/move', { fromId: 'c2', toId: 'c1', amount: 2500 });
+  assert.equal(done.statusCode, 200);
+  const after = await week();
+  assert.equal(after.c1.remainingThisWeek, before.c1.remainingThisWeek + 2500); // all of it this week, not spread over the month
+  assert.equal(after.c2.remainingThisWeek, before.c2.remainingThisWeek - 2500);
+  assert.equal(after.c1.usual, before.c1.usual);
+  for (const [body, status] of [
+    [{ fromId: 'c2', toId: 'c1', amount: 9000000 }, 409],
+    [{ fromId: 'c3', toId: 'c1', amount: 100 }, 409], // a bill
+    [{ fromId: 'c4', toId: 'c1', amount: 100 }, 409],
+    [{ fromId: 'c2', toId: 'c2', amount: 100 }, 400],
+    [{ fromId: 'c2', toId: 'c1', amount: 1.5 }, 400],
+    [{ fromId: 'zz', toId: 'c1', amount: 100 }, 404],
+  ]) assert.equal((await post('/budgets/move', body)).statusCode, status, JSON.stringify(body));
+  const { entries } = (await a.inject({ method: 'GET', url: '/balancing/log', headers: auth })).json();
+  assert.deepEqual(entries.map((e) => [e.kind, e.moved, e.names]), [['move', 2500, ['Shopping', 'Groceries']]]);
+  assert.equal((await post('/balancing/revert', { id: done.json().logId })).statusCode, 200);
+  assert.deepEqual(await week(), before);
 });

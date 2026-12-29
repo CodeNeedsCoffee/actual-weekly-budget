@@ -1,0 +1,7 @@
+* See the purchases behind each budget, and move or split one that is in the wrong place.
+* Split any purchase while sorting, and sort several from the same shop at once.
+* When something doesn't fit, cover it from another budget.
+* Sort shows your bank's note.
+* Choose when reminders come, and add one for sorting.
+
+Update the bridge on your server too: the purchase list and covering from another budget need it.

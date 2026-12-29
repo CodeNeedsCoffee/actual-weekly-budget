@@ -7,7 +7,7 @@ Everything runs locally against a throwaway copy of a budget; no real server or 
 3. **Bridge:** from `bridge/`, set `BRIDGE_TOKEN`, `ACTUAL_URL`, `ACTUAL_PASSWORD`, `ACTUAL_BUDGET_ID` (see `.env.example`) and run `npm start`. Tests: `npm test`.
 4. **App on the emulator:** `flutter build apk --debug`, install with `adb install -r`. In the app use the emulator's host-loopback alias (see the Android emulator networking docs) with the bridge port, and the bridge token.
 5. **Headless emulator notes:** `-no-window -gpu swangle_indirect` boots; start the app with `adb shell am start -n com.codeneedscoffee.weeklygrind/.MainActivity --ez enable-software-rendering true --ez enable-impeller false` or the emulator crashes when Flutter renders. Stop the Gradle daemon (`android/gradlew --stop`) after building to free RAM.
-6. **Release builds:** plain-HTTP bridge addresses need a network security config before a release APK (M8).
+6. **Release builds** only accept `https://` addresses, so test against a local bridge with a debug build.
 
 ## Android releases use standard Flutter
 Build them with `tools/build-android.sh` (set `FLUTTER` to pick another copy of Flutter). F-Droid builds with the standard Flutter from flutter.dev, so the script refuses any other, such as Shorebird's, and one that is not the version pinned in `.github/workflows/app.yml`. Do not add Shorebird to the Android app.
@@ -51,6 +51,9 @@ How it works: the 14-day forecast uses worst-case amounts for "approximately" an
 - The weekly budgets begin with the first full month after the bridge first ran (`since` in `household.json`). What was over or saved before that is `older` and stays out of the week.
 - `pace` is `weekly` or `monthly`. Bills, subscriptions and savings start out monthly, guessed from their names (`src/household.js`): only what is left this month counts and they take no part in the wrap-up. `POST /budgets/:id/pace { pace }` changes it for everyone.
 
+## Moving money between two budgets
+`POST /budgets/move { fromId, toId, amount }` moves cents for this week, for "Cover the missing amount" in "Can I afford it?". Like a wrap-up it counts fully in the current week instead of being spread over the month. Only a budget counted by the week can give, never Savings, and never more than it has left this week and this month (409). It is logged as `move`, and `POST /balancing/revert` passes the amount back.
+
 ## Weekly wrap-up
 - `GET /wrap` says what last week's budgets went over by (`over`), what others had `left`, a `suggested` set of moves (largest first, never Savings), how many of that week's purchases are `unsorted`, and the `decision` if someone already made one.
 - `POST /wrap/apply { to, moves: [{ fromId, toId, amount }] }` moves budget in the month that week was in. Any part of an amount can be covered, from several budgets; the rest is carried over as usual. More than a budget had left, or than another was over by, answers 409.
@@ -63,6 +66,8 @@ How it works: the 14-day forecast uses worst-case amounts for "approximately" an
 - `POST /transactions/:id/category { categoryId }` and `POST /transactions/:id/split { parts }` save one.
 - `POST /transactions/:id/uncategorize` undoes either: send what was saved, `{ categoryId }` or `{ split: true }`. If the transaction was changed since, it is left alone (409). Un-splitting uses the client's internal batch update, because deleting the parts one by one leaves a half-split transaction without its payee; check it again when the client version changes.
 - `split` takes percents, or `{ categoryId, amount }` for every part: exact cents, signed like the transaction and adding up to it (400 otherwise).
+- `GET /purchases?category=` lists what went into one category this month up to the end of this week, newest first: `here` is its part, `parts` all of it, and `week` the first day of this week. `fixed` ones are tied to another account and cannot be moved.
+- `POST /purchases/:id { was, parts }` puts a sorted purchase into other categories, with the same rules as a deposit below. Amounts are signed like the purchase.
 - `GET /deposits` lists money that came in during the last 90 days and is sorted, with its parts. `POST /deposits/:id { was, parts }` puts one into other categories; `was` is how the caller saw it, and a deposit that changed since is left alone (409). Transfers, and deposits with a transfer among their parts, are left out.
 
 ## Month-end helper (extra-income pool)
@@ -96,6 +101,8 @@ Moves free budget into the Savings category. "Free" is spare balance left after 
 - Reads are saved on the phone. This week and Coming up show the saved copy at once while the fresh one loads. When the bridge cannot be reached (after two more tries) a note says how old the numbers are; it retries from there, and when the app comes back to the front. Writes always need the bridge. The saved copy is cleared when the connection is changed.
 - "Can I afford it?" is answered on the phone from the weekly numbers with the same rules as `POST /afford`.
 - Sort (`Sorter`) saves in the background, one write at a time and in order. A purchase that could not be saved comes back to the list; undo removes the category or split on the server.
+- Sort offers to do the same for other purchases from the shop that was just sorted (`Sorter.alike`); one Undo brings all of them back.
+- Repeating reminders (wrap-up, sorting) are set in Settings and kept in the encrypted copy. They are scheduled on the phone, so the sorting one cannot know whether anything is waiting.
 - Coming up: "Remind me" sets one local notification (9 AM on the last day to move the money, or 5 PM) without amounts. "I moved it" hides the to-do for a week, unless more is needed. Both are kept in the encrypted copy.
 - `app/test/fake_bridge.dart` is a bridge with made-up numbers for widget tests.
 

@@ -18,17 +18,15 @@ class FakeReminders implements Reminders {
     at = null;
   }
 
-  DateTime? weekly;
+  final repeating = <Repeating, (DateTime, bool)>{}; // first time, daily
   @override
-  Future<bool> scheduleWeekly(DateTime first, {bool ask = true}) async {
-    weekly = first;
+  Future<bool> repeat(Repeating what, DateTime first, {bool daily = false, bool ask = true}) async {
+    repeating[what] = (first, daily);
     return true;
   }
 
   @override
-  Future<void> cancelWeekly() async {
-    weekly = null;
-  }
+  Future<void> cancelRepeating(Repeating what) async => repeating.remove(what);
 }
 
 Map cat(String n, String g, int allow, int spent, int month, {int carry = 0, int older = 0, bool monthly = false}) => {
@@ -73,6 +71,10 @@ class FakeBridge {
   List deposit = [
     {'categoryId': 'Electric', 'name': 'Electric', 'amount': 30000},
   ];
+  List spent = [ // what the purchase in Eating out is made of
+    {'categoryId': 'Eating out', 'name': 'Eating out', 'amount': -2375},
+  ];
+  int again = 0; // more purchases from the first shop
   String? conflictNow; // set: someone else was first, and it is now here
   Map? moved; // what either person said about moving money
   String me = 'Ann';
@@ -114,6 +116,10 @@ class FakeBridge {
       if (u.path == '/deposits/v') {
         deposit = [for (final p in (jsonDecode(r.body) as Map)['parts'] as List) {...p as Map, 'name': p['categoryId']}];
       }
+      if (u.path == '/purchases/p') {
+        spent = [for (final p in (jsonDecode(r.body) as Map)['parts'] as List) {...p as Map, 'name': p['categoryId']}];
+      }
+      if (u.path == '/budgets/move') return {'ok': true, 'logId': 'move'};
       if (u.path == '/wrap/apply') {
         final total = ((jsonDecode(r.body) as Map)['moves'] as List).fold<int>(0, (s, m) => s + ((m as Map)['amount'] as int));
         wrapped = {'how': 'moved', 'by': me, 'total': total, 'logId': 'wrap'};
@@ -160,6 +166,16 @@ class FakeBridge {
           'decision': wrapped,
         };
       }(),
+      '/purchases' => {
+        'week': '2026-12-20',
+        'purchases': [
+          for (final p in spent)
+            if (p['categoryId'] == u.queryParameters['category'])
+              {'id': 'p', 'date': '2026-12-22', 'amount': -2375, 'here': p['amount'], 'payee': 'TST* NOODLE HOUSE', 'account': 'Rewards card', 'notes': 'Lunch with Kim', 'parts': spent, 'fixed': false},
+          if (u.queryParameters['category'] == 'Eating out')
+            {'id': 'q', 'date': '2026-12-10', 'amount': -5000, 'here': -5000, 'payee': 'Loan', 'account': 'Checking', 'notes': '', 'parts': [{'categoryId': 'Eating out', 'name': 'Eating out', 'amount': -5000}], 'fixed': true},
+        ],
+      },
       '/deposits' => {
         'deposits': [
           {'id': 'v', 'date': '2026-12-18', 'amount': 30000, 'payee': 'Transfer from friends', 'account': 'Checking', 'parts': deposit},
@@ -203,6 +219,8 @@ class FakeBridge {
             'account': 'Checking',
             'suggestion': {'categoryId': 'Groceries', 'categoryName': 'Groceries', 'reason': 'x'},
           },
+          for (var i = 0; i < again; i++)
+            {'id': 'again$i', 'date': '2026-12-18', 'amount': -1000 - i, 'payee': 'SQ *CORNER MARKET #03$i', 'account': 'Checking', 'accountId': 'chk', 'notes': i == 0 ? 'Party snacks' : ''},
           {
             'id': '2',
             'date': '2026-12-20',

@@ -5,6 +5,7 @@ import '../data/app_data.dart';
 import '../data/bridge_client.dart';
 import '../data/format.dart';
 import '../data/models.dart';
+import '../data/reminders.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/states.dart';
@@ -226,7 +227,7 @@ class _WrapScreenState extends State<WrapScreen> {
   void _leave(WeekWrap w) => w.decision != null ? setState(() => _more = false) : _do(() => _data.client.leaveWrap(w));
 
   Widget _done(WeekWrap w) {
-    final d = w.decision;
+    final d = w.decision, plan = _data.plans[Repeating.wrap]!;
     final who = d == null || d.by.isEmpty || d.by == _data.me ? 'You' : d.by;
     final back = w.left.where((l) => !l.savings).toList();
     final (title, message) = d == null
@@ -272,11 +273,11 @@ class _WrapScreenState extends State<WrapScreen> {
       const SizedBox(height: 12),
       SwitchListTile(
         contentPadding: EdgeInsets.zero,
-        title: Text('Remind me on Sundays', style: context.text.titleMedium),
-        subtitle: Text('Around 10 AM', style: context.text.bodyMedium!.copyWith(color: context.scheme.onSurfaceVariant)),
-        value: _data.sundays,
+        title: Text('Remind me every week', style: context.text.titleMedium),
+        subtitle: Text('${planWhen(plan)}. Change it in Settings.', style: context.text.bodyMedium!.copyWith(color: context.scheme.onSurfaceVariant)),
+        value: plan.on,
         onChanged: (on) async {
-          final ok = await _data.remindSundays(on);
+          final ok = await _data.setPlan(Repeating.wrap, plan.having(on: on));
           if (!ok && mounted) say(context, 'Allow notifications for Weekly Grind in your phone’s settings first.');
         },
       ),

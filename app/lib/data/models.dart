@@ -154,6 +154,52 @@ class Deposit {
   final List<DepositPart> parts;
 }
 
+/// Something bought from a budget, or money that came back to it, already sorted. Amounts are signed like the money.
+class Purchase {
+  Purchase({required this.id, required this.date, required this.amount, required this.here, required this.payee, required this.account, required this.notes, required this.parts, required this.fixed});
+  factory Purchase.fromJson(Map<String, dynamic> j) => Purchase(
+        id: j['id'] as String,
+        date: j['date'] as String,
+        amount: j['amount'] as int,
+        here: j['here'] as int,
+        payee: j['payee'] as String,
+        account: (j['account'] ?? '') as String,
+        notes: (j['notes'] ?? '') as String,
+        parts: [
+          for (final p in j['parts'] as List)
+            DepositPart(categoryId: (p as Map)['categoryId'] as String?, name: p['name'] as String? ?? 'Not sorted', amount: p['amount'] as int),
+        ],
+        fixed: j['fixed'] == true,
+      );
+  final String id, date, payee, account, notes;
+  final int amount, here; // all of it, and the part in the budget it was listed for
+  final List<DepositPart> parts;
+  final bool fixed; // tied to another account, so it stays where it is
+}
+
+/// What makes up a budget's month so far, newest first. [week] is the first day of this week.
+class PurchaseList {
+  PurchaseList({required this.week, required this.items});
+  factory PurchaseList.fromJson(Map<String, dynamic> j) =>
+      PurchaseList(week: j['week'] as String, items: [for (final p in j['purchases'] as List) Purchase.fromJson(p as Map<String, dynamic>)]);
+  final String week;
+  final List<Purchase> items;
+  List<Purchase> get thisWeek => [for (final p in items) if (p.date.compareTo(week) >= 0) p];
+  List<Purchase> get earlier => [for (final p in items) if (p.date.compareTo(week) < 0) p];
+}
+
+/// What [b] is missing to pay for [cents] this week, or null when it has enough.
+int? shortFor(int cents, CategoryWeek b) {
+  final has = b.remainingThisWeek < b.monthRemaining ? b.remainingThisWeek : b.monthRemaining;
+  return cents > has ? cents - has : null;
+}
+
+/// Budgets that can give [cents] this week, the ones with the most left first. Bills and savings are not asked.
+List<CategoryWeek> canGive(int cents, WeekView w, {required String except}) => [
+      for (final b in w.budgets)
+        if (b.id != except && !b.monthly && b.name.toLowerCase() != 'savings' && b.remainingThisWeek >= cents && b.monthRemaining >= cents) b,
+    ]..sort((a, b) => b.remainingThisWeek.compareTo(a.remainingThisWeek));
+
 /// Under the same headings, and in the same order, as in Actual.
 List<(String, List<BudgetCategory>)> underHeadings(List<BudgetCategory> cats) {
   final by = <String, List<BudgetCategory>>{};
@@ -171,7 +217,7 @@ class TransferMatch {
 }
 
 class InboxTransaction {
-  InboxTransaction({required this.id, required this.date, required this.amount, required this.payee, required this.account, this.accountId, this.transfer, this.suggestion, this.splitSuggestion, this.statement});
+  InboxTransaction({required this.id, required this.date, required this.amount, required this.payee, required this.account, this.accountId, this.transfer, this.suggestion, this.splitSuggestion, this.statement, this.notes = ''});
   factory InboxTransaction.fromJson(Map<String, dynamic> j) => InboxTransaction(
         id: j['id'] as String,
         date: j['date'] as String,
@@ -183,8 +229,9 @@ class InboxTransaction {
         suggestion: j['suggestion'] == null ? null : Suggestion.fromJson(j['suggestion'] as Map<String, dynamic>),
         splitSuggestion: j['splitSuggestion'] == null ? null : SplitSuggestion.fromJson(j['splitSuggestion'] as Map<String, dynamic>),
         statement: j['statement'] == null ? null : (total: ((j['statement'] as Map)['total'] as num?)?.toInt()),
+        notes: (j['notes'] ?? '') as String,
       );
-  final String id, date, payee, account;
+  final String id, date, payee, account, notes;
   final int amount; // cents, negative = spending
   final String? accountId;
   final TransferMatch? transfer;
@@ -434,18 +481,20 @@ class BalanceProposal {
 }
 
 class BalanceLogEntry {
-  BalanceLogEntry({required this.id, required this.at, required this.kind, required this.total, required this.cells, this.by = ''});
+  BalanceLogEntry({required this.id, required this.at, required this.kind, required this.total, required this.cells, this.by = '', this.names = const []});
   factory BalanceLogEntry.fromJson(Map<String, dynamic> j) => BalanceLogEntry(
         id: j['id'] as String,
         at: j['at'] as String,
         kind: j['kind'] as String,
-        total: (j['kind'] == 'rebalance' || j['kind'] == 'sweep' || j['kind'] == 'wrap')
+        total: (j['kind'] == 'rebalance' || j['kind'] == 'sweep' || j['kind'] == 'wrap' || j['kind'] == 'move')
             ? (j['moved'] as int? ?? 0)
             : (j['used'] as Map).values.fold<int>(0, (s, v) => s + (v as int)),
         cells: j['cells'] as int,
         by: j['by'] as String? ?? '',
+        names: [for (final n in (j['names'] as List?) ?? const []) n as String],
       );
-  final String id, at, kind; // kind: apply | manual
+  final List<String> names; // of a move between two budgets: from, to
+  final String id, at, kind; // kind: apply | rebalance | sweep | wrap | move | manual
   final String by; // who made the change, when the server knows
   final int total, cells;
 }

@@ -13,7 +13,7 @@ Flutter app  --HTTPS/JSON-->  Bridge (Node, Docker)  --@actual-app/api-->  Actua
 ## Decisions
 - **Why a bridge:** Actual has no client for Dart, and its sync protocol is not documented for others.
 - **Secrets** come from environment variables and are never in the repository. The phone keeps its login in hardware-backed storage.
-- **Writes** are few: sort, split or link a purchase, set budget amounts, run a bank sync. Nothing is deleted. Each is logged and can be undone.
+- **Writes** are few: sort, split, move or link a purchase, set budget amounts, run a bank sync. Changes to budget amounts are logged and can be undone later; a sorted purchase can be moved again.
 - **Nothing applies itself.** Suggestions and moves always need a tap.
 - **Categories** are matched by id, never by name, and deleted ones are ignored.
 - **Overspent budgets are filled biggest shortfall first**, never by more than the shortfall. Money added in one month carries into later ones, so that is counted.

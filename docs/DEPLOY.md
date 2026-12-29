@@ -3,9 +3,9 @@
 The bridge runs as a container on the home server and a Cloudflare tunnel (`cloudflared`) connects it to the internet. The phone reaches it over **https** through Cloudflare, from anywhere. The bridge is published only on the server's own loopback address (`127.0.0.1:8787`), never on the LAN, so nothing reaches it except through the tunnel.
 
 ## 1. Cloudflare (once)
-1. In Cloudflare Zero Trust, go to Networks > Tunnels, create a tunnel and copy its token.
-2. Add a public hostname to the tunnel (for example `grind.<your domain>`). The service URL depends on where `cloudflared` runs: `http://localhost:8787` if it runs on the server itself (installed on the host, or a container with `network_mode: host`); `http://bridge:8787` if you use the bundled one (`docker compose --profile tunnel up -d`).
-3. **Protect the hostname with Cloudflare Access** (strongly recommended, it is a second lock in front of the token): Access > Applications > Self-hosted, for that hostname, add a policy with action **Service Auth** that allows one new **service token**. Copy the token's Client ID and Secret. The app sends them with every request (Connect screen > Cloudflare Access).
+1. In the Cloudflare dashboard, go to Networking > Tunnels, create a tunnel and copy its token.
+2. In the tunnel, open Routes and add a "Published application" with your address (for example `grind.<your domain>`). The service URL depends on where `cloudflared` runs: `http://localhost:8787` if it runs on the server itself (installed on the host, or a container with `network_mode: host`); `http://bridge:8787` if you use the bundled one (`docker compose --profile tunnel up -d`).
+3. **Protect the hostname with Cloudflare Access** (strongly recommended, it is a second lock in front of the token): in Zero Trust > Access controls, make a **service token** under Service credentials and copy its Client ID and Secret. Then, under Applications, add a self-hosted application for that address with a policy whose action is **Service Auth** and that includes the token. The app sends both with every request ("I use Cloudflare Access" on the connect screen). The token expires on the date you choose.
 4. Optionally add a WAF rate-limiting rule for the hostname (for example 100 requests per minute per IP).
 
 ## 2. The bridge on the server
@@ -15,6 +15,7 @@ The bridge runs as a container on the home server and a Cloudflare tunnel (`clou
    - `ACTUAL_URL`: the Actual server's address **as the container sees it** (its LAN address, not `localhost`).
    - `ACTUAL_PASSWORD`, `ACTUAL_BUDGET_ID`: the Actual server password and the budget's sync id (Settings > Advanced).
    - `TZ`: your time zone, such as `America/New_York`. Without it the container runs on UTC and "today" changes in the evening.
+   - `BANK_SYNC_HOURS` (default 12): how often the bridge asks your banks for new purchases. 6 or more, or 0 to turn it off.
    - `SPLIT_RULES_FILE=/config/split-rules.json`, `FORECAST_CONFIG_FILE=/config/forecast-config.json` (optional).
    - `STATEMENT_RULES_FILE=/config/statement-rules.json` (optional): emailed bills that split one payment, see `bridge/statement-rules.example.json`.
    - `MAIL_HOST`, `MAIL_PORT` (1143), `MAIL_USER`, `MAIL_PASSWORD`, `MAIL_FOLDER` (optional): an IMAP mailbox to read those emails from. STARTTLS is required. `MAIL_SELF_SIGNED=1` accepts a self-signed certificate; use it only for a mail bridge on the same private Docker network. `MAIL_FORWARDERS`: your own addresses that may send statements as attached emails.
@@ -23,7 +24,7 @@ The bridge runs as a container on the home server and a Cloudflare tunnel (`clou
 4. Put `split-rules.json` and `forecast-config.json` in a `config/` folder next to the compose file (examples in `bridge/`). They hold personal estimates, so they stay on the server.
 5. `docker compose up -d` (add `--profile tunnel` for the bundled tunnel). Check `docker compose ps` (the bridge should become `healthy`) and, from any machine, `curl https://<your hostname>/health`. With the Access policy on you will be turned away, which is correct; test through the app.
 
-The image comes from `ghcr.io/codeneedscoffee/actual-weekly-budget-bridge`, built by GitHub Actions on every change to `bridge/`. If the first pull is refused, make the package public in GitHub's package settings (the image holds no secrets), or `docker login ghcr.io`. To build on the server instead, run `docker compose build`.
+The image comes from `ghcr.io/codeneedscoffee/actual-weekly-budget-bridge`, built by GitHub Actions on every change to `bridge/`. It is public, so pulling it needs no login. To build on the server instead, run `docker compose build`.
 
 ### Version match
 The Actual client inside the bridge must be the same version as the Actual server (`@actual-app/api` in `bridge/package.json`). The `actual-version` workflow looks for a new Actual release once a day (22:17 UTC, so an automatic image updater can pick it up overnight), tests the bridge with it (`bridge/tools/live-check.mjs` runs against a real throwaway server), commits the version and publishes the image. If a check fails nothing changes and GitHub emails about the failed run.
@@ -37,7 +38,9 @@ Both can use the app at once: changes are made one at a time, a purchase someone
 An image updater such as Tugtainer or Watchtower can keep `weekly-grind-bridge` (and the tunnel) up to date.
 
 ## 2b. The app on the phone
-1. Build: `tools/build-android.sh` gives `build/app/outputs/flutter-apk/app-release.apk`. It is signed with the key in `app/android/key.properties` and `app/android/upload-keystore.jks` (not in git). **Back both up in your password manager**: the same key is needed to update the app later without uninstalling it.
+Install it from F-Droid ([steps](https://weeklygrind.codeneedscoffee.com/android)) and connect as in step 3 below. To build it yourself instead:
+
+1. `tools/build-android.sh` gives `build/app/outputs/flutter-apk/app-release.apk`. It is signed with the key in `app/android/key.properties` and `app/android/upload-keystore.jks` (not in git). **Back both up in your password manager**: the same key is needed to update the app later without uninstalling it.
 2. Copy the APK to the phone (`adb install -r`, or any file transfer) and open it.
 3. Open Weekly Grind and enter `https://<your hostname>`, the bridge token, and (under Cloudflare Access) the service token's ID and secret. Confirm with fingerprint or PIN.
 
@@ -48,8 +51,8 @@ The release app only accepts `https://` addresses: the connection carries the wh
 - **What an unauthenticated caller sees:** `/health` says only that it is up. Every other path, including ones that do not exist, answers `401`. Errors never include details. Every response carries `Cache-Control: no-store` and strict headers.
 - **The container:** non-root, read-only filesystem (only the data volume and `/tmp` are writable), all Linux capabilities dropped, no-new-privileges, memory and process limits, and published on loopback only.
 - **The phone:** the login and the offline copy are encrypted behind biometrics or the device PIN (see `docs/DEV.md`).
-- **If the token leaks:** change `BRIDGE_TOKEN` in `bridge.env`, `docker compose up -d`, and enter the new token in the app (More > Settings > Connect to another server). Rotate the Access service token the same way in Cloudflare. Every change the bridge makes can be undone from More > Undo a past change.
-- **Still your call:** Cloudflare can see traffic that passes through its tunnel (it terminates TLS). The bridge only holds budget amounts and category names, never bank credentials.
+- **If the token leaks:** change `BRIDGE_TOKEN` in `bridge.env`, `docker compose up -d`, and enter the new token in the app (More > Settings > Connect to another server). Rotate the Access service token the same way in Cloudflare. Changes to budget amounts can be undone from More > Undo a past change, and a sorted purchase can be moved from its budget's page. Check both, because whoever had the token could change them.
+- **Still your call:** Cloudflare can see traffic that passes through its tunnel (it terminates TLS). The bridge holds your Actual password (in `bridge.env`) and a working copy of the whole budget: amounts, purchases with shop names and notes, and account names and balances. It never has your bank login.
 
 ## 3. Starting from what you already did by hand
 Extra income that was already spent by hand must be recorded once, or the Monthly tidy-up will offer to spend it again. For each month, send the amount in cents:
@@ -62,8 +65,12 @@ curl -X POST https://<your hostname>/balancing/record \
 Check the result in More > Monthly tidy-up: it should not offer money you have already applied.
 
 ## 4. Backup and restore
-- **Irreplaceable:** `bridge.env` (secrets: keep in the password manager), the `config/` folder, and the `balancing-log.json` file in the bridge's data volume (it records which extra income has been used and lets you undo changes). Everything else in the volume is the Actual client's local copy of the budget, which is re-downloaded on start.
-- **Actual itself** is backed up the way you already back up the Actual server; the bridge never stores the budget.
+- **Irreplaceable:** `bridge.env` (secrets: keep in the password manager), the `config/` folder, and these files in the bridge's data volume:
+  - `balancing-log.json`: which extra income has been used, and what is needed to undo changes.
+  - `household.json`: when the weekly budgets began, which budgets count by the month, and how to undo linked transfers.
+  - `statements.json`: amounts read from emailed bills. `move-note.json`: the shared "I moved it".
+- The working copy of the budget is kept in memory and downloaded again at every start.
+- **Actual itself** is backed up the way you already back up the Actual server. The budget lives there; the bridge only has the working copy.
 - **Backup the data volume:**
   `docker run --rm -v <project>_bridge-data:/data -v "$PWD":/b busybox tar czf /b/bridge-data.tgz -C /data .`
   (`<project>` is the compose folder name; `docker volume ls` shows it.)

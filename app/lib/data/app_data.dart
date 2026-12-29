@@ -38,6 +38,8 @@ class AppData extends ChangeNotifier {
   final wrap = Slot<WeekWrap>();
   final deposits = Slot<List<Deposit>>(); // read when its page is opened
   final history = Slot<List<BalanceLogEntry>>();
+  final purchases = Slot<PurchaseList>(); // of the budget whose purchases are open
+  String? _listed;
   bool syncing = false;
   int bankHours = 0; // how often the server asks the banks itself; 0: it does not
   DateTime? loadedAt;
@@ -91,6 +93,24 @@ class AppData extends ChangeNotifier {
 
   /// After a deposit went to other budgets. When it could only be taken apart it is back in Sort.
   Future<void> depositsChanged() => Future.wait([loadDeposits(), loadWeek(), loadWrap(), loadTidy(), loadInbox()]);
+
+  /// Reads what went into a budget. Another budget's list is dropped first, so it never shows under the wrong name.
+  Future<void> loadPurchases(String budgetId) {
+    if (_listed != budgetId) {
+      _listed = budgetId;
+      purchases
+        ..value = null
+        ..error = null;
+    }
+    return _fill(purchases, () => client.purchases(budgetId));
+  }
+
+  /// After a sorted purchase went to other budgets. When it could only be taken apart it is back in Sort.
+  Future<void> purchasesChanged() => Future.wait([_loadListed(), loadWeek(), loadWrap(), loadTidy(), loadInbox(), if (deposits.value != null) loadDeposits()]);
+
+  Future<void> _loadListed() async {
+    if (_listed != null) await loadPurchases(_listed!);
+  }
 
   void _sorted() {
     loadWeek();
@@ -150,7 +170,7 @@ class AppData extends ChangeNotifier {
   Future<void> loadAll() async {
     loadedAt = clock();
     unawaited(_loadPhone());
-    await Future.wait([_loadMe(), loadWeek(), loadWrap(), loadInbox(), loadAhead(), loadAccounts(), loadTidy(), loadHistory(), if (deposits.value != null) loadDeposits()]);
+    await Future.wait([_loadMe(), loadWeek(), loadWrap(), loadInbox(), loadAhead(), loadAccounts(), loadTidy(), loadHistory(), _loadListed(), if (deposits.value != null) loadDeposits()]);
   }
 
   /// After budgets were changed by the tidy-up, the wrap-up or an undo.
@@ -178,10 +198,10 @@ class AppData extends ChangeNotifier {
 
   int get staleAccounts => accounts.value?.where((a) => a.stale).length ?? 0;
 
-  // ---- Kept on this phone: which groups are folded, and the Sunday reminder ----
+  // ---- Kept on this phone: which groups are folded, and the repeating reminders ----
 
   final closed = <String>{};
-  bool sundays = false;
+  final plans = {Repeating.wrap: const ReminderPlan(day: DateTime.sunday, minutes: 10 * 60), Repeating.sort: const ReminderPlan(day: 0, minutes: 19 * 60)};
   bool _phoneRead = false;
   String get _phoneKey => '${client.baseUrl}#phone';
 
@@ -193,16 +213,21 @@ class AppData extends ChangeNotifier {
       if (saved == null) return;
       final j = jsonDecode(saved.body) as Map<String, dynamic>;
       closed.addAll([for (final g in j['closed'] as List) g as String]);
-      sundays = j['sundays'] as bool;
+      if (j['sundays'] == true) plans[Repeating.wrap] = plans[Repeating.wrap]!.having(on: true); // saved before 1.6
+      for (final what in Repeating.values) {
+        plans[what] = ReminderPlan.read((j['reminders'] as Map?)?[what.name]) ?? plans[what]!;
+      }
       notifyListeners();
-      if (sundays) await reminders.scheduleWeekly(nextSunday, ask: false);
+      for (final MapEntry(key: what, value: p) in plans.entries) {
+        if (p.on) await reminders.repeat(what, p.next(clock()), daily: p.day == 0, ask: false);
+      }
     } catch (_) {}
   }
 
   Future<void> _savePhone() async {
     notifyListeners();
     try {
-      await client.cache?.put(_phoneKey, jsonEncode({'closed': closed.toList(), 'sundays': sundays}));
+      await client.cache?.put(_phoneKey, jsonEncode({'closed': closed.toList(), 'reminders': {for (final e in plans.entries) e.key.name: e.value}}));
     } catch (_) {}
   }
 
@@ -211,25 +236,18 @@ class AppData extends ChangeNotifier {
     _savePhone();
   }
 
-  /// 10 AM on the coming Sunday, when the week before is over.
-  DateTime get nextSunday {
-    final now = clock();
-    final t = DateTime(now.year, now.month, now.day + (7 - now.weekday) % 7, 10);
-    return t.isAfter(now) ? t : DateTime(t.year, t.month, t.day + 7, 10);
-  }
-
-  /// False when the phone does not allow notifications.
-  Future<bool> remindSundays(bool on) async {
+  /// Turns a repeating reminder on or off, or changes when it comes. False when the phone does not allow notifications.
+  Future<bool> setPlan(Repeating what, ReminderPlan p) async {
     try {
-      if (on) {
-        if (!await reminders.scheduleWeekly(nextSunday)) return false;
-      } else {
-        await reminders.cancelWeekly();
+      if (p.on) {
+        if (!await reminders.repeat(what, p.next(clock()), daily: p.day == 0)) return false;
+      } else if (plans[what]!.on) {
+        await reminders.cancelRepeating(what);
       }
     } catch (_) {
       return false;
     }
-    sundays = on;
+    plans[what] = p;
     await _savePhone();
     return true;
   }

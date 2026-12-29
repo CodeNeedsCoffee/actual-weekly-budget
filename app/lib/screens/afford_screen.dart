@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../data/app_data.dart';
+import '../data/bridge_client.dart';
 import '../data/format.dart';
 import '../data/models.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/states.dart';
+import 'give_screen.dart';
 
 /// "Can I afford it?": a price, a budget, and an answer that follows along while typing.
 class AffordScreen extends StatefulWidget {
@@ -102,6 +104,23 @@ class _AffordScreenState extends State<AffordScreen> {
         },
       );
 
+  /// Another budget pays for what this one is short. The answer changes with the numbers.
+  Future<void> _cover(CategoryWeek b, int short) async {
+    _focus.unfocus();
+    final log = await Navigator.of(context).push(MaterialPageRoute<String>(builder: (_) => GiveScreen(data: widget.data, budgetId: b.id, amount: short)));
+    if (log == null || !mounted) return;
+    say(context, 'Moved ${money(short)} to ${b.name}', undo: () async {
+      String said = 'Moved back';
+      try {
+        await widget.data.client.revertBalancing(log);
+      } on BridgeException catch (e) {
+        said = '${e.message}.';
+      }
+      await widget.data.budgetsChanged();
+      if (mounted) say(context, said);
+    });
+  }
+
   Widget _answer(BuildContext context, WeekView w, CategoryWeek? b) {
     final cents = parseCents(_amount.text) ?? 0;
     final month = monthName(w.date);
@@ -127,6 +146,8 @@ class _AffordScreenState extends State<AffordScreen> {
                 context.tones.over,
               ),
           };
+    final short = cents == 0 || b == null ? null : shortFor(cents, b);
+    final help = short != null && canGive(short, w, except: b!.id).isNotEmpty;
     return SafeArea(
       top: false,
       child: Padding(
@@ -144,6 +165,12 @@ class _AffordScreenState extends State<AffordScreen> {
                 if (head != null) Text(head, style: context.text.headlineMedium!.copyWith(fontSize: 34, color: fg)),
                 if (head != null) const SizedBox(height: 4),
                 Text(why, style: context.text.bodyLarge),
+                if (help)
+                  TextButton(
+                    style: TextButton.styleFrom(padding: EdgeInsets.zero, alignment: AlignmentDirectional.centerStart),
+                    onPressed: () => _cover(b, short),
+                    child: Text('Cover the missing ${money(short)}'),
+                  ),
               ]),
             ),
           ),

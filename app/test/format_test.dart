@@ -64,4 +64,10 @@ void main() {
     expect(w('2026-12-29').end, DateTime(2026, 12, 31));
     expect([w('2026-12-23').endsMonth, w('2026-12-29').endsMonth], [false, true]);
   });
+
+  test('a note is shown only when it says more than the shop', () {
+    expect(usefulNote('', 'SHOP'), isNull);
+    expect(usefulNote('SQ CORNER MARKET 0412', 'SQ *CORNER MARKET #0412'), isNull);
+    expect(usefulNote('  Movie\n tickets ', 'PAYMENT APP 4471'), 'Movie tickets');
+  });
 }

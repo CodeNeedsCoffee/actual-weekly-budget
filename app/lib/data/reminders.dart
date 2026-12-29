@@ -1,21 +1,44 @@
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/timezone.dart' as tz;
 
-/// Two reminders: once, to move money into Checking, and every Sunday, to wrap up the week.
+/// The reminders that come back by themselves.
+enum Repeating { wrap, sort }
+
+/// When a repeating reminder comes. [day] is a weekday (1 is Monday, 7 is Sunday), or 0 for every day.
+class ReminderPlan {
+  const ReminderPlan({this.on = false, required this.day, required this.minutes});
+  final bool on;
+  final int day;
+  final int minutes; // after midnight
+
+  ReminderPlan having({bool? on, int? day, int? minutes}) => ReminderPlan(on: on ?? this.on, day: day ?? this.day, minutes: minutes ?? this.minutes);
+
+  DateTime next(DateTime now) {
+    DateTime at(int days) => DateTime(now.year, now.month, now.day + days, minutes ~/ 60, minutes % 60);
+    final days = day == 0 ? 0 : (day - now.weekday) % 7;
+    return at(days).isAfter(now) ? at(days) : at(days + (day == 0 ? 1 : 7));
+  }
+
+  Map<String, Object> toJson() => {'on': on, 'day': day, 'minutes': minutes};
+  static ReminderPlan? read(Object? j) => j is Map ? ReminderPlan(on: j['on'] as bool, day: j['day'] as int, minutes: j['minutes'] as int) : null;
+}
+
+/// A reminder that comes once, to move money into Checking, and the ones that repeat.
 abstract class Reminders {
   /// False when the phone does not allow notifications for the app.
   Future<bool> schedule(DateTime at);
   Future<void> cancel();
 
-  /// Every week from [first] on. The phone repeats it in world time, so set it again now and then: that keeps the
+  /// Every week from [first] on, or every day. The phone repeats it in world time, so set it again now and then: that keeps the
   /// hour right when the clocks change. [ask] is false when that happens without the person there.
-  Future<bool> scheduleWeekly(DateTime first, {bool ask = true});
-  Future<void> cancelWeekly();
+  Future<bool> repeat(Repeating what, DateTime first, {bool daily = false, bool ask = true});
+  Future<void> cancelRepeating(Repeating what);
 }
 
 class PhoneReminders implements Reminders {
   final _plugin = FlutterLocalNotificationsPlugin();
-  static const _id = 1, _weeklyId = 2;
+  static const _id = 1;
+  static int _repeatId(Repeating what) => switch (what) { Repeating.wrap => 2, Repeating.sort => 3 };
   Future<void>? _ready;
 
   Future<void> _init() => _ready ??= _plugin.initialize(
@@ -29,10 +52,15 @@ class PhoneReminders implements Reminders {
   Future<bool> schedule(DateTime at) => _schedule(_id, at, 'Time to move money to Checking', 'Open Weekly Grind to see how much.');
 
   @override
-  Future<bool> scheduleWeekly(DateTime first, {bool ask = true}) =>
-      _schedule(_weeklyId, first, 'Time to wrap up last week', 'Open Weekly Grind to start the new week.', weekly: true, ask: ask);
+  Future<bool> repeat(Repeating what, DateTime first, {bool daily = false, bool ask = true}) {
+    final (title, body) = switch (what) {
+      Repeating.wrap => ('Time to wrap up last week', 'Open Weekly Grind to start the new week.'),
+      Repeating.sort => ('Anything to sort?', 'Open Weekly Grind to see if there are new purchases.'),
+    };
+    return _schedule(_repeatId(what), first, title, body, every: daily ? DateTimeComponents.time : DateTimeComponents.dayOfWeekAndTime, ask: ask);
+  }
 
-  Future<bool> _schedule(int id, DateTime at, String title, String body, {bool weekly = false, bool ask = true}) async {
+  Future<bool> _schedule(int id, DateTime at, String title, String body, {DateTimeComponents? every, bool ask = true}) async {
     await _init();
     final allowed = !ask || await _allowed();
     if (!allowed) return false;
@@ -48,7 +76,7 @@ class PhoneReminders implements Reminders {
       ),
       // Close enough is fine, and exact alarms need a special permission.
       androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-      matchDateTimeComponents: weekly ? DateTimeComponents.dayOfWeekAndTime : null,
+      matchDateTimeComponents: every,
     );
     return true;
   }
@@ -67,8 +95,8 @@ class PhoneReminders implements Reminders {
   }
 
   @override
-  Future<void> cancelWeekly() async {
+  Future<void> cancelRepeating(Repeating what) async {
     await _init();
-    await _plugin.cancel(id: _weeklyId);
+    await _plugin.cancel(id: _repeatId(what));
   }
 }
