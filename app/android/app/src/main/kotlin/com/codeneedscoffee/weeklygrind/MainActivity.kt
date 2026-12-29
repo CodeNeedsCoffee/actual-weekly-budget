@@ -1,4 +1,4 @@
-package com.codeneedscoffee.dailygrind
+package com.codeneedscoffee.weeklygrind
 
 import io.flutter.embedding.android.FlutterActivity
 

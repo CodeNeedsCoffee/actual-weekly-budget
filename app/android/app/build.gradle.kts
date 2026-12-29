@@ -13,7 +13,7 @@ val keyProps = Properties().apply {
 }
 
 android {
-    namespace = "com.codeneedscoffee.dailygrind"
+    namespace = "com.codeneedscoffee.weeklygrind"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -25,7 +25,7 @@ android {
 
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.codeneedscoffee.dailygrind"
+        applicationId = "com.codeneedscoffee.weeklygrind"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = 28 // biometric-gated keystore keys need API 28; older phones would skip the prompt
