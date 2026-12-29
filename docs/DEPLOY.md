@@ -37,7 +37,7 @@ Both can use the app at once: changes are made one at a time, a purchase someone
 An image updater such as Tugtainer or Watchtower can keep `weekly-grind-bridge` (and the tunnel) up to date.
 
 ## 2b. The app on the phone
-1. Build: `cd app && flutter build apk --release` gives `build/app/outputs/flutter-apk/app-release.apk`. It is signed with the key in `app/android/key.properties` and `app/android/upload-keystore.jks` (not in git). **Back both up in your password manager**: the same key is needed to update the app later without uninstalling it.
+1. Build: `tools/build-android.sh` gives `build/app/outputs/flutter-apk/app-release.apk`. It is signed with the key in `app/android/key.properties` and `app/android/upload-keystore.jks` (not in git). **Back both up in your password manager**: the same key is needed to update the app later without uninstalling it.
 2. Copy the APK to the phone (`adb install -r`, or any file transfer) and open it.
 3. Open Weekly Grind and enter `https://<your hostname>`, the bridge token, and (under Cloudflare Access) the service token's ID and secret. Confirm with fingerprint or PIN.
 
