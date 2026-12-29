@@ -9,6 +9,13 @@ Everything runs locally against a throwaway copy of a budget; no real server or 
 5. **Headless emulator notes:** `-no-window -gpu swangle_indirect` boots; start the app with `adb shell am start -n com.codeneedscoffee.weeklygrind/.MainActivity --ez enable-software-rendering true --ez enable-impeller false` or the emulator crashes when Flutter renders. Stop the Gradle daemon (`android/gradlew --stop`) after building to free RAM.
 6. **Release builds:** plain-HTTP bridge addresses need a network security config before a release APK (M8).
 
+## The demo
+"Try the demo" on the connect screen opens the app with a made-up household (`app/lib/data/demo.dart`). It answers the same requests as the bridge, from inside the app: nothing goes over the network, nothing is saved, and no notification is set. Dates follow today's. A phone without a fingerprint or PIN can reach it from the lock screen. A new bridge request needs an answer there too.
+
+For App Store review: no account is needed. Notes for the reviewer: "Tap Try the demo on the first screen. The app otherwise connects to a server the user runs."
+
+Each release: does it change what is collected, stored or sent? Then update the privacy page (repo `WeeklyGrind-Site`) and `app/ios/Runner/PrivacyInfo.xcprivacy`.
+
 ## Emailed statements
 Some payments cover several budgets (rent with water and trash in it). The emailed statement says how the total is made up, and Sort offers that split.
 - `STATEMENT_RULES_FILE` is a list of `{ from, lines, other }`: the sender's domain, statement line -> category name, and the category for every other line.
