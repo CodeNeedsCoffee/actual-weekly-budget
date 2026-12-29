@@ -10,11 +10,13 @@ const _storage = MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
 
 void main() {
   final real = openPage;
+  var asked = 0; // times the protected storage was opened, which asks for a fingerprint
   tearDown(() => openPage = real);
 
-  /// The app on a phone where nothing was saved yet. Without [secure] the phone has no fingerprint or PIN.
-  Future<void> firstStart(WidgetTester t, {bool secure = true, Size size = const Size(412, 915), double text = 1}) async {
-    SharedPreferences.setMockInitialValues({});
+  /// The app on a phone where nothing was [saved] yet. Without [secure] the phone has no fingerprint or PIN.
+  Future<void> firstStart(WidgetTester t, {bool secure = true, bool saved = false, Size size = const Size(412, 915), double text = 1}) async {
+    SharedPreferences.setMockInitialValues({if (saved) 'loginSaved': true});
+    asked = 0;
     t.view
       ..physicalSize = size
       ..devicePixelRatio = 1;
@@ -22,6 +24,7 @@ void main() {
     addTearDown(t.view.reset);
     addTearDown(t.platformDispatcher.clearAllTestValues);
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(_storage, (c) async {
+      asked++;
       if (!secure) throw PlatformException(code: 'BIOMETRIC_UNAVAILABLE');
       return null;
     });
@@ -66,8 +69,18 @@ void main() {
     });
   }
 
-  testWidgets('a phone without a fingerprint or PIN can still try the demo', (t) async {
+  testWidgets('the first start asks for no fingerprint, also not to try and leave the demo', (t) async {
     await firstStart(t, secure: false);
+    expect(find.text('Connect to your budget'), findsOneWidget);
+    await tap(t, 'Try the demo');
+    await t.tap(find.text('Leave'));
+    await t.pumpAndSettle();
+    expect(find.text('Connect to your budget'), findsOneWidget);
+    expect(asked, 0);
+  });
+
+  testWidgets('when the phone cannot unlock a saved login, the demo still opens', (t) async {
+    await firstStart(t, secure: false, saved: true);
     expect(find.text('Weekly Grind is locked'), findsOneWidget);
     await t.tap(find.text('Try the demo'));
     await t.pumpAndSettle();

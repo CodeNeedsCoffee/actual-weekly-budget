@@ -99,7 +99,7 @@ class _AppLockState extends State<AppLock> with WidgetsBindingObserver {
       _message = null;
     });
     try {
-      var s = await _vault.open();
+      var s = await _vault.hasLogin ? await _vault.open() : null;
       await EncryptedCache.removeLegacy();
       String? notice;
       if (s != null) {

@@ -13,7 +13,7 @@ Everything runs locally against a throwaway copy of a budget; no real server or 
 Build them with `tools/build-android.sh` (set `FLUTTER` to pick another copy of Flutter). F-Droid builds with the standard Flutter from flutter.dev, so the script refuses any other, such as Shorebird's, and one that is not the version pinned in `.github/workflows/app.yml`. Do not add Shorebird to the Android app.
 
 ## The demo
-"Try the demo" on the connect screen opens the app with a made-up household (`app/lib/data/demo.dart`). It answers the same requests as the bridge, from inside the app: nothing goes over the network, nothing is saved, and no notification is set. Dates follow today's. A phone without a fingerprint or PIN can reach it from the lock screen. A new bridge request needs an answer there too.
+"Try the demo" on the connect screen opens the app with a made-up household (`app/lib/data/demo.dart`). It answers the same requests as the bridge, from inside the app: nothing goes over the network, nothing is saved, and no notification is set. Dates follow today's. The first start asks for no fingerprint, because there is no login to unlock yet; when a saved login cannot be unlocked, the lock screen offers the demo too. A new bridge request needs an answer there too.
 
 For App Store review: no account is needed. Notes for the reviewer: "Tap Try the demo on the first screen. The app otherwise connects to a server the user runs."
 

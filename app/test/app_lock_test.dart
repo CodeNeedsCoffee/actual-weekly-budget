@@ -24,7 +24,7 @@ void main() {
 
   Future<void> openSettings(WidgetTester t) async {
     allow = true;
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({'loginSaved': true});
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(_storage, (c) async {
       if (!allow) throw PlatformException(code: 'cancelled');
       if (c.method != 'read') return null;

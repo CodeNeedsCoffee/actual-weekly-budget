@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// What the biometric-protected store holds: the saved login and the key that encrypts the offline cache.
 class Session {
@@ -59,6 +60,18 @@ class Vault {
   static const _legacy = FlutterSecureStorage(); // the unprotected store earlier versions used
   final FlutterSecureStorage _bio;
 
+  static const _savedKey = 'loginSaved';
+
+  /// Whether there is a login to unlock. Kept outside the vault, because looking inside asks for a fingerprint,
+  /// which means nothing to someone who has just installed the app.
+  Future<bool> get hasLogin async {
+    try {
+      return (await SharedPreferences.getInstance()).getBool(_savedKey) ?? false;
+    } catch (_) {
+      return true; // not sure, so ask
+    }
+  }
+
   /// Prompts for biometrics. Null means nothing is saved yet; an auth failure or cancel throws.
   Future<Session?> open() async {
     final raw = await _bio.read(key: _key);
@@ -66,13 +79,17 @@ class Vault {
     return _migrateLegacy();
   }
 
-  Future<void> save(Session s) => _bio.write(key: _key, value: jsonEncode(s.toJson()));
+  Future<void> save(Session s) async {
+    await _bio.write(key: _key, value: jsonEncode(s.toJson()));
+    await (await SharedPreferences.getInstance()).setBool(_savedKey, true);
+  }
 
   Future<void> wipe() async {
     try {
       await _bio.delete(key: _key);
     } catch (_) {}
     await _clearLegacy();
+    await (await SharedPreferences.getInstance()).remove(_savedKey);
   }
 
   /// Versions before the lock saved the login without protection; move it in and remove the old copy.
