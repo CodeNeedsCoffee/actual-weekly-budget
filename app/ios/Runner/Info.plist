@@ -61,5 +61,7 @@
 	</array>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Unlock Weekly Grind and its saved login with Face ID.</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 </dict>
 </plist>

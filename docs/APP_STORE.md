@@ -150,12 +150,13 @@ Check this again before each release. Crash reports, over-the-air updates or a s
 Answer **None** or **No** to every question: no violence, sexual content, profanity, drugs, gambling, contests, medical content, messaging, shared content, ads or open web browsing. Expected result: the lowest rating. Not made for kids: leave “Made for Kids” off.
 
 ## Encryption
-App Store Connect asks this on the first upload, and the answer is a legal statement by the account holder.
+App Store Connect asked this on the first upload. The answer is a legal statement by the account holder.
 
 - **What the app does:** it connects over `https`, and encrypts its saved numbers with AES-256-GCM. Both come from libraries inside the app instead of from iOS.
 - **Closest answer in Apple’s list:** standard encryption algorithms instead of, or in addition to, the encryption within Apple’s operating system. Nothing in the app is proprietary.
 - **What Apple’s table then asks for:** a French encryption declaration, and only if the app is offered in France. Starting with the United States and Canada avoids that form.
-- `ITSAppUsesNonExemptEncryption` is not set in `Info.plist` on purpose. Set it once the account holder has answered.
+- **Answered on 2026-12-29:** the account holder chose the standard algorithms option, with France excluded. Apple then recorded the build as “App Uses Non-Exempt Encryption: No”, so `Info.plist` sets `ITSAppUsesNonExemptEncryption` to `false` and new builds are not asked again.
+- Answer again before offering the app in France, or if the encryption in the app changes.
 
 [Apple’s table](https://developer.apple.com/help/app-store-connect/reference/app-information/export-compliance-documentation-for-encryption)
 
