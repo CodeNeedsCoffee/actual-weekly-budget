@@ -17,7 +17,7 @@ Is there money left for this, this week? Weekly Grind turns the monthly budget y
 "Try the demo" on the first screen uses made-up numbers and needs no server.
 
 ## Set up the server
-The app talks only to the small bridge in [`bridge/`](bridge), which runs next to your own Actual Budget server. [docs/DEPLOY.md](docs/DEPLOY.md) has the steps.
+The app talks only to the small bridge in [`bridge/`](bridge), which runs next to your own Actual Budget server. Follow the [setup steps](https://weeklygrind.codeneedscoffee.com/setup); [docs/DEPLOY.md](docs/DEPLOY.md) has every option.
 
 ## Work on it
 [docs/DEV.md](docs/DEV.md) covers the bridge and the app. `tools/build-android.sh` builds the Android release with standard Flutter.
