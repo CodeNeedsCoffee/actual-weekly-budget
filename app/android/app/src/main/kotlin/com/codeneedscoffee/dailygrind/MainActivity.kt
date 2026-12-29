@@ -1,4 +1,4 @@
-package dev.weeklybudget.weekly_budget
+package com.codeneedscoffee.dailygrind
 
 import io.flutter.embedding.android.FlutterActivity
 
