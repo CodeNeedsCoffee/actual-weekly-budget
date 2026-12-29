@@ -127,7 +127,7 @@ void balancingTests() {
         seen.add('${req.method} ${req.url.path}');
         if (req.url.path == '/balancing/proposal') {
           return http.Response(
-              '{"id":"abc","from":"2026-06","to":"2026-10","totalAllocated":24500,"months":[{"month":"2026-06","surplus":24500,"used":0,"allocated":24500,"poolAfter":0,"overspentAfter":-100,"moves":[{"categoryId":"c","name":"Shopping","add":24500}]}],"cells":[]}',
+              '{"id":"abc","from":"2026-06","to":"2026-10","totalAllocated":25000,"months":[{"month":"2026-06","surplus":25000,"used":0,"allocated":25000,"poolAfter":0,"overspentAfter":-100,"moves":[{"categoryId":"c","name":"Shopping","add":25000}]}],"cells":[]}',
               200);
         }
         if (req.url.path == '/balancing/revert') return http.Response('{"ok":false,"restored":1,"conflicts":[{"month":"m"}]}', 200);
@@ -135,7 +135,7 @@ void balancingTests() {
       }),
     );
     final p = await c.balancingProposal();
-    expect(p.total, 24500);
+    expect(p.total, 25000);
     expect(p.months.single.moves.single.name, 'Shopping');
     await c.applyBalancing(p);
     expect(await c.revertBalancing('apply-1'), 1);

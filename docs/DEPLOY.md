@@ -57,7 +57,7 @@ Extra income that was already spent by hand must be recorded once, or the Monthl
 curl -X POST https://<your hostname>/balancing/record \
   -H "CF-Access-Client-Id: <id>" -H "CF-Access-Client-Secret: <secret>" \
   -H "Authorization: Bearer <token>" -H "Content-Type: application/json" \
-  -d '{"month":"2026-06","amount":24500}'
+  -d '{"month":"2026-06","amount":25000}'
 ```
 Check the result in More > Monthly tidy-up: it should not offer money you have already applied.
 
