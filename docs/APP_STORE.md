@@ -81,7 +81,7 @@ Weekly Grind is free and open source. It is an independent app, not made or endo
 “What’s New” does not exist for a first version.
 
 ## Screenshots
-Five, 1320 × 2868, all from the demo, in `fastlane/screenshots/en-US/`. Apple scales them down for smaller iPhones. No iPad set is needed.
+Five, 1206 × 2622 (iPhone 17 Pro, the size Apple requires), all from the demo, in `fastlane/screenshots/en-US/`. Apple reuses them for the other iPhone sizes. No iPad set is needed.
 
 ## App Review
 
@@ -97,7 +97,7 @@ HOW TO REVIEW WITHOUT A SERVER
 Open the app, scroll down on the first screen and tap “Try the demo”. No account or login is needed. The demo opens every main page with made-up numbers and sends nothing. Tap “Leave” at the top to return to the first screen.
 
 1. SCREEN RECORDING
-Attached, recorded on a physical [IPHONE MODEL] with iOS [VERSION]. It starts by launching the app and goes through every main page of the demo. The Face ID and notification questions appear only after someone connects to their own server, so they are not in the demo: Face ID keeps the login on the phone private, and notifications are for reminders the user turns on.
+Attached, recorded on a physical iPhone. It starts by launching the app and goes through the main pages of the demo. The Face ID and notification questions appear only after someone connects to their own server, so they are not in the demo: Face ID keeps the login on the phone private, and notifications are for reminders the user turns on.
 
 2. PURPOSE AND AUDIENCE
 Weekly Grind is for people who keep their household budget in Actual Budget, an open source budgeting program they run on their own server. It shows what is left to spend this week, and answers “can I afford this?” before a purchase.
@@ -163,7 +163,7 @@ App Store Connect asks this on the first upload, and the answer is a legal state
 - [ ] Real iPhone: demo, Face ID, connecting to a real server, a reminder arriving
 - [ ] Built with Xcode 27 (required from April 2027)
 - [ ] Upload finished processing with no email from Apple about missing permission text
-- [ ] Recording attached, and the model and iOS version filled in
+- [ ] Recording from a real iPhone attached
 - [ ] Contact name and phone filled in
 - [ ] Privacy, support and setup pages open
 - [ ] Every sentence in the notes is still true for this version
