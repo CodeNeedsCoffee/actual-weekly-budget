@@ -7,27 +7,9 @@ import { accountSyncStatus } from './sync_status.js';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { weekInMonth, monthBounds, localDate } from './weekly.js';
 
-const monthList = (from, to) => {
-  const out = [];
-  let [y, m] = from.split('-').map(Number);
-  for (let k = from; k <= to; k = `${y}-${String(m).padStart(2, '0')}`) {
-    out.push(k);
-    if (++m > 12) { m = 1; y++; }
-  }
-  return out;
-};
-
 // What weeklyPosition needs for every live (not hidden, not income) category, in the order of the budget.
-// `since` is the month the weekly budgets began; the finished months from there on are listed in `earlier`.
-export async function readCategories(client, today, since = '') {
-  const month = today.slice(0, 7);
-  const months = monthList(since && since < month ? since : month, month);
-  const budgets = [];
-  for (const m of months) {
-    const bm = await client.getBudgetMonth(m);
-    budgets.push(new Map(bm.categoryGroups.flatMap((g) => g.categories.map((c) => [c.id, c]))));
-    if (m === month) budgets.groups = bm.categoryGroups;
-  }
+export async function readCategories(client, today) {
+  const { categoryGroups } = await client.getBudgetMonth(today.slice(0, 7));
   const { from, to } = weekInMonth(today);
   const { data } = await client.runQuery(
     client
@@ -40,9 +22,8 @@ export async function readCategories(client, today, since = '') {
     const sums = t.date < from ? before : thisWeek;
     sums.set(t.category, (sums.get(t.category) ?? 0) + t.amount);
   }
-  const rolledIn = (c) => c.balance - c.budgeted - c.spent;
   const out = [];
-  for (const g of budgets.groups) {
+  for (const g of categoryGroups) {
     if (g.is_income || g.hidden) continue;
     for (const c of g.categories) {
       if (c.hidden) continue;
@@ -55,11 +36,6 @@ export async function readCategories(client, today, since = '') {
         spent: c.spent,
         before: before.get(c.id) ?? 0,
         thisWeek: thisWeek.get(c.id) ?? 0,
-        earlier: budgets
-          .slice(0, -1)
-          .map((m) => m.get(c.id))
-          .filter(Boolean)
-          .map((e) => ({ budgeted: e.budgeted, spent: e.spent, rolledIn: rolledIn(e) })),
       });
     }
   }
@@ -422,7 +398,7 @@ export async function createActual(cfg) {
       return { accounts: accounts.length };
     },
     today: () => localDate(Date.now(), cfg.timeZone),
-    categories: (today, since) => readCategories(api, today, since),
+    categories: (today) => readCategories(api, today),
     accounts: async () => (await api.getAccounts()).filter((a) => !a.offbudget && !a.closed).map((a) => ({ id: a.id, name: a.name })),
     listCategories: () => readCategoryList(api),
     uncategorized: () => readUncategorized(api),

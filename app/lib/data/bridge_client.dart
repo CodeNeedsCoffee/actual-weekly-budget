@@ -236,11 +236,36 @@ class BridgeClient {
     }
   }
 
-  Future<BalanceProposal> balancingProposal() async =>
-      BalanceProposal.fromJson(await _getJson('/balancing/proposal'));
+  /// The months that can be closed, the newest first. Empty when the server is too old to know.
+  Future<List<ClosingMonth>> months() async {
+    List<ClosingMonth> parse(Map<String, dynamic> j) => [for (final m in j['months'] as List) ClosingMonth.fromJson(m as Map<String, dynamic>)];
+    final http.Response res;
+    try {
+      res = await _read('/months');
+    } on BridgeException {
+      rethrow;
+    } catch (_) {
+      return await saved('/months', parse) ?? (throw BridgeException('Can’t connect right now'));
+    }
+    if (res.statusCode == 404) return const [];
+    if (res.statusCode == 401) throw BridgeException('The server did not accept your token');
+    if (res.statusCode != 200) throw BridgeException(_serverError(res.statusCode));
+    try {
+      await cache?.put('$baseUrl/months', res.body);
+    } catch (_) {}
+    return parse(jsonDecode(res.body) as Map<String, dynamic>);
+  }
 
-  Future<RebalanceProposal> rebalanceProposal({required bool includeSavings}) async =>
-      RebalanceProposal.fromJson(await _getJson('/rebalance/proposal?includeSavings=${includeSavings ? 1 : 0}'));
+  /// Marks a month as closed for everyone, or with [again] opens it again.
+  Future<void> closeMonth(String month, {bool again = false}) => _post('/months/close', {'month': month, if (again) 'again': true},
+      timeout: const Duration(seconds: 30), conflict: 'That month can’t be closed anymore');
+
+  /// The plans below settle [month], or without it the month that ended last.
+  Future<BalanceProposal> balancingProposal({String? month}) async =>
+      BalanceProposal.fromJson(await _getJson('/balancing/proposal${month == null ? '' : '?to=$month'}'));
+
+  Future<RebalanceProposal> rebalanceProposal({required bool includeSavings, String? month}) async =>
+      RebalanceProposal.fromJson(await _getJson('/rebalance/proposal?${month == null ? '' : 'from=$month&to=$month&'}includeSavings=${includeSavings ? 1 : 0}'));
 
   /// Applying returns the entry that undoes it, or null when there was nothing left to change.
   Future<String?> applyRebalance(RebalanceProposal p) async {
@@ -260,8 +285,10 @@ class BridgeClient {
   Future<void> setPace(String budgetId, {required bool monthly}) =>
       _post('/budgets/$budgetId/pace', {'pace': monthly ? 'monthly' : 'weekly'}, timeout: const Duration(seconds: 30));
 
-  Future<SweepProposal> sweepProposal({int? amount}) async =>
-      SweepProposal.fromJson(await _getJson('/sweep/proposal${amount == null ? '' : '?amount=$amount'}'));
+  Future<SweepProposal> sweepProposal({int? amount, String? month}) async {
+    final query = [if (month != null) 'month=$month', if (amount != null) 'amount=$amount'].join('&');
+    return SweepProposal.fromJson(await _getJson('/sweep/proposal${query.isEmpty ? '' : '?$query'}'));
+  }
 
   Future<String?> applySweep(SweepProposal p, {int? amount}) async {
     final json = await _post('/sweep/apply', {'id': p.id, 'month': p.month, 'amount': ?amount});

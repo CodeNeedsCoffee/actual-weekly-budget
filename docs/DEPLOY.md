@@ -32,7 +32,7 @@ The Actual client inside the bridge must be the same version as the Actual serve
 ### A second person
 Give each person their own token, so one can be replaced without the other and changes carry a name. In `bridge.env` set `BRIDGE_NAME`, `BRIDGE_TOKEN_2` (`openssl rand -hex 24`) and `BRIDGE_NAME_2` (up to `_5`), then `docker compose up -d`. On their phone, connect with the same address, their token, and their own Cloudflare Access service token if you use Access.
 
-Both can use the app at once: changes are made one at a time, a purchase someone already sorted is never overwritten, a tidy-up plan is applied once, and "I moved it" shows on both phones.
+Both can use the app at once: changes are made one at a time, a purchase someone already sorted is never overwritten, a plan for closing the month is applied once, and "I moved it" shows on both phones.
 
 ### Automatic updates
 An image updater such as Tugtainer or Watchtower can keep `weekly-grind-bridge` (and the tunnel) up to date.
@@ -55,14 +55,14 @@ The release app only accepts `https://` addresses: the connection carries the wh
 - **Still your call:** Cloudflare can see traffic that passes through its tunnel (it terminates TLS). The bridge holds your Actual password (in `bridge.env`) and a working copy of the whole budget: amounts, purchases with shop names and notes, and account names and balances. It never has your bank login.
 
 ## 3. Starting from what you already did by hand
-Extra income that was already spent by hand must be recorded once, or the Monthly tidy-up will offer to spend it again. For each month, send the amount in cents:
+Extra income that was already spent by hand must be recorded once, or Close the month will offer to spend it again. For each month, send the amount in cents:
 ```
 curl -X POST https://<your hostname>/balancing/record \
   -H "CF-Access-Client-Id: <id>" -H "CF-Access-Client-Secret: <secret>" \
   -H "Authorization: Bearer <token>" -H "Content-Type: application/json" \
   -d '{"month":"2026-06","amount":25000}'
 ```
-Check the result in More > Monthly tidy-up: it should not offer money you have already applied.
+Check the result in More > Close the month: it should not offer money you have already applied.
 
 ## 4. Backup and restore
 - **Irreplaceable:** `bridge.env` (secrets: keep in the password manager), the `config/` folder, and these files in the bridge's data volume:

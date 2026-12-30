@@ -208,6 +208,17 @@ try {
     assert.deepEqual(await week(), start);
   } else console.log('the weekly wrap-up was not tried: last week was in another month');
 
+  // Closing a month: always the one before, and on its last day the month itself. Both people see it.
+  {
+    const months = async (who) => (await call(who, 'GET', '/months')).body.months;
+    const { month } = (await months('Ann'))[0];
+    assert.equal((await call('Ann', 'POST', '/months/close', { month })).status, 200);
+    assert.equal((await months('Ben'))[0].closed.by, 'Ann');
+    assert.equal((await call('Ben', 'POST', '/months/close', { month, again: true })).status, 200);
+    assert.equal((await months('Ann'))[0].closed, null);
+    assert.equal((await call('Ann', 'GET', `/rebalance/proposal?from=${month}&to=${month}`)).status, 200);
+  }
+
   // A connection dropped while the budget is opening must not take the bridge down.
   first.kill();
   await new Promise((r) => first.once('exit', r));

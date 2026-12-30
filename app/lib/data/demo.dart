@@ -59,6 +59,14 @@ class DemoBridge extends http.BaseClient {
     _Budget('gifts', 'Gifts', 'Everyday', usual: 2500),
     _Budget('rainy-day', 'Rainy day', 'Savings', monthly: true, left: 15000),
   ];
+  /// A month starts fresh, so in its first week nothing comes from the week before.
+  DemoBridge() {
+    if (!_freshMonth) return;
+    for (final b in _budgets) {
+      b.carry = 0;
+    }
+  }
+
   _Budget _budget(String id) => _budgets.firstWhere((b) => b.id == id);
   String? _name(String? id) => _budgets.where((b) => b.id == id).firstOrNull?.name;
 
@@ -127,6 +135,7 @@ class DemoBridge extends http.BaseClient {
   };
 
   Map<String, Object?>? _wrapped; // what was decided about last week
+  Map<String, Object?>? _closed; // the month before, once it is closed
   int _moves = 0;
   final _undo = <String, void Function()>{};
   late final _log = <Map<String, Object?>>[_entry('earlier', 'rebalance', 4200, at: today.subtract(const Duration(days: 21)))];
@@ -149,6 +158,7 @@ class DemoBridge extends http.BaseClient {
 
   /// The first day of this week: Sunday, or the first of the month.
   static DateTime get _weekStart => _add(_lastWeekEnd, 1);
+  static bool get _freshMonth => _weekStart.day == 1;
 
   /// The last day of the week before: weeks start on Sunday, and with the month.
   static DateTime get _lastWeekEnd {
@@ -197,6 +207,17 @@ class DemoBridge extends http.BaseClient {
         '/wrap' => _wrap(),
         '/forecast' => _forecast(),
         '/payoff' => {'card': 'Rewards card', 'cardOwed': 42800, 'safeNow': 0, 'safeTotal': 42800, 'afterIncome': 42800, 'incomeLateDays': 7},
+        '/months' => {
+            'months': [
+              {
+                'month': _lastMonth,
+                'ended': true,
+                'closed': _closed,
+                'due': _closed == null && today.day <= 7,
+                'unsorted': 0,
+              },
+            ],
+          },
         '/balancing/proposal' => _extra(),
         '/rebalance/proposal' => _rebalance(savings: u.queryParameters['includeSavings'] == '1'),
         '/sweep/proposal' => {'id': 'sweep', 'month': _lastMonth, 'free': 0, 'total': 0, 'takes': <Object>[], 'stillOverspent': -_short},
@@ -259,6 +280,9 @@ class DemoBridge extends http.BaseClient {
   }
 
   Map<String, Object?> _wrap() {
+    if (_freshMonth) {
+      return {'to': _iso(_lastWeekEnd), 'freshMonth': true, 'over': <Object>[], 'left': <Object>[], 'suggested': <Object>[], 'unsorted': 0, 'decision': null};
+    }
     final weekly = [for (final b in _budgets) if (!b.monthly) b];
     final over = [for (final b in weekly) if (b.carry < 0) b];
     final left = [for (final b in weekly) if (b.carry > 0) b]..sort((a, b) => b.carry.compareTo(a.carry));
@@ -461,6 +485,9 @@ class DemoBridge extends http.BaseClient {
       case ['sync']:
         _bankHours = 0;
         return {..._banks(), 'ok': true, 'error': null};
+      case ['months', 'close']:
+        _closed = body['again'] == true ? null : {'at': clock().toUtc().toIso8601String(), 'by': ''};
+        return _done;
       case ['wrap', 'leave']:
         _wrapped = body['again'] == true ? null : {'how': 'left', 'by': ''};
         return _done;

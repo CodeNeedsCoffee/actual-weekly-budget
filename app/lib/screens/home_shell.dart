@@ -110,7 +110,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   Widget _bar(BuildContext context) {
     final sort = _data.sorter.unsorted;
-    final more = (_data.tidy.value?.questions ?? 0) > 0 ? 1 : 0;
+    final more = _data.months.isEmpty ? ((_data.tidy.value?.questions ?? 0) > 0 ? 1 : 0) : _data.months.where((m) => m.due).length;
     final waiting = more + _data.staleAccounts;
     Widget badge(int n, IconData icon) => Badge(isLabelVisible: n > 0, label: Text(n > 99 ? '99+' : '$n'), child: Icon(icon));
     return NavigationBar(

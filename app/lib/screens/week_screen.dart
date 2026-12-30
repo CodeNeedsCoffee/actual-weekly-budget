@@ -8,6 +8,7 @@ import '../widgets/common.dart';
 import '../widgets/states.dart';
 import 'afford_screen.dart';
 import 'budget_screen.dart';
+import 'tidy_screen.dart';
 import 'wrap_screen.dart';
 
 /// Answers "how am I doing this week?": what needs doing, then what is left in each budget.
@@ -49,7 +50,10 @@ class _WeekScreenState extends State<WeekScreen> {
 
   String _daysLeft(WeekView w) => switch (daysBetween(today, w.end)) {
         < 0 => 'These numbers are from last week',
+        0 when w.endsMonth => 'Last day of ${monthName(w.end)}. ${monthName(DateTime(w.end.year, w.end.month + 1))} starts fresh tomorrow',
         0 => 'Last day of the week',
+        final n when w.startsMonth && w.days < 7 => '${monthName(w.date)} started fresh. ${plural(n, 'day')} to go this week',
+        final n when w.endsMonth => '${plural(n, 'day')} to go in ${monthName(w.date)}',
         final n => '${plural(n, 'day')} to go this week',
       };
 
@@ -78,6 +82,12 @@ class _WeekScreenState extends State<WeekScreen> {
           ]),
         ),
         OfflineNote(data: data, slot: data.week),
+        for (final m in data.months)
+          if (m.due)
+            _Todo(
+              text: m.ended ? 'Close ${monthOf(m.month)} when you’re ready' : '${monthOf(m.month)} ends today. Close it?',
+              onTap: () => open(context, TidyScreen(data: data, month: m.month, onSort: widget.onSort)),
+            ),
         if (wrap != null && wrap.waiting)
           _Todo(text: 'Wrap up last week: ${WrapScreen.note(wrap)}', onTap: () => open(context, WrapScreen(data: data, onSort: widget.onSort))),
         if (toSort > 0) _Todo(text: '${plural(toSort, 'purchase')} to sort', onTap: widget.onSort),

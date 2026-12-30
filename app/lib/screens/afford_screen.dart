@@ -135,13 +135,19 @@ class _AffordScreenState extends State<AffordScreen> {
               ),
             Verdict.tight => (
                 'Yes, but',
-                'It puts you ${dollarsUp(b.remainingThisWeek - cents)} over this week, and next week starts that much lower. You would have ${dollars(b.monthRemaining - cents)} left for $month.',
+                cents > b.monthRemaining
+                    ? 'It takes ${dollarsUp(cents - (b.monthRemaining < 0 ? 0 : b.monthRemaining))} of the ${dollars(b.saved)} that was left from before $month.'
+                    : w.endsMonth
+                        ? 'It puts you ${dollarsUp(b.remainingThisWeek - cents)} over this week.'
+                        : 'It puts you ${dollarsUp(b.remainingThisWeek - cents)} over this week, and next week starts that much lower. You would have ${dollars(b.monthRemaining - cents)} left for $month.',
                 context.tones.carefulPanel,
                 context.tones.careful,
               ),
             Verdict.no => (
                 'Better not',
-                b.monthRemaining < 100 ? '${b.name} has already run out for $month.' : '${b.name} only has ${dollars(b.monthRemaining)} left for $month.',
+                b.monthRemaining + b.saved < 100
+                    ? '${b.name} has already run out for $month.'
+                    : '${b.name} only has ${dollars(b.monthRemaining + b.saved)} left for $month${b.saved >= 100 ? ', with what was left from before' : ''}.',
                 context.tones.overPanel,
                 context.tones.over,
               ),

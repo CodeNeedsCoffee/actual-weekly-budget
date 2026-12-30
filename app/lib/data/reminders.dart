@@ -2,11 +2,12 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/timezone.dart' as tz;
 
 /// The reminders that come back by themselves.
-enum Repeating { wrap, sort }
+enum Repeating { month, wrap, sort }
 
-/// When a repeating reminder comes. [day] is a weekday (1 is Monday, 7 is Sunday), or 0 for every day.
+/// When a repeating reminder comes. [day] is a weekday (1 is Monday, 7 is Sunday), 0 for every day, or [monthEnd].
 class ReminderPlan {
   const ReminderPlan({this.on = false, required this.day, required this.minutes});
+  static const monthEnd = -1; // the last day of the month
   final bool on;
   final int day;
   final int minutes; // after midnight
@@ -14,6 +15,10 @@ class ReminderPlan {
   ReminderPlan having({bool? on, int? day, int? minutes}) => ReminderPlan(on: on ?? this.on, day: day ?? this.day, minutes: minutes ?? this.minutes);
 
   DateTime next(DateTime now) {
+    if (day == monthEnd) {
+      DateTime last(int months) => DateTime(now.year, now.month + months + 1, 0, minutes ~/ 60, minutes % 60);
+      return last(0).isAfter(now) ? last(0) : last(1);
+    }
     DateTime at(int days) => DateTime(now.year, now.month, now.day + days, minutes ~/ 60, minutes % 60);
     final days = day == 0 ? 0 : (day - now.weekday) % 7;
     return at(days).isAfter(now) ? at(days) : at(days + (day == 0 ? 1 : 7));
@@ -29,7 +34,7 @@ abstract class Reminders {
   Future<bool> schedule(DateTime at);
   Future<void> cancel();
 
-  /// Every week from [first] on, or every day. The phone repeats it in world time, so set it again now and then: that keeps the
+  /// Every week from [first] on, or every day. The one for the month comes once, so set it again for the next. The phone repeats it in world time, so set it again now and then: that keeps the
   /// hour right when the clocks change. [ask] is false when that happens without the person there.
   Future<bool> repeat(Repeating what, DateTime first, {bool daily = false, bool ask = true});
   Future<void> cancelRepeating(Repeating what);
@@ -38,7 +43,7 @@ abstract class Reminders {
 class PhoneReminders implements Reminders {
   final _plugin = FlutterLocalNotificationsPlugin();
   static const _id = 1;
-  static int _repeatId(Repeating what) => switch (what) { Repeating.wrap => 2, Repeating.sort => 3 };
+  static int _repeatId(Repeating what) => switch (what) { Repeating.wrap => 2, Repeating.sort => 3, Repeating.month => 4 };
   Future<void>? _ready;
 
   Future<void> _init() => _ready ??= _plugin.initialize(
@@ -54,10 +59,12 @@ class PhoneReminders implements Reminders {
   @override
   Future<bool> repeat(Repeating what, DateTime first, {bool daily = false, bool ask = true}) {
     final (title, body) = switch (what) {
+      Repeating.month => ('The month ends today', 'Open Weekly Grind to close it.'),
       Repeating.wrap => ('Time to wrap up last week', 'Open Weekly Grind to start the new week.'),
       Repeating.sort => ('Anything to sort?', 'Open Weekly Grind to see if there are new purchases.'),
     };
-    return _schedule(_repeatId(what), first, title, body, every: daily ? DateTimeComponents.time : DateTimeComponents.dayOfWeekAndTime, ask: ask);
+    return _schedule(_repeatId(what), first, title, body, 
+        every: what == Repeating.month ? null : daily ? DateTimeComponents.time : DateTimeComponents.dayOfWeekAndTime, ask: ask);
   }
 
   Future<bool> _schedule(int id, DateTime at, String title, String body, {DateTimeComponents? every, bool ask = true}) async {

@@ -33,7 +33,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
       context: context,
       builder: (dialog) => AlertDialog(
         title: const Text('Undo this change?'),
-        content: Text(e.kind == 'manual' ? 'The tidy-up will offer this money again.' : e.kind == 'wrap' || e.kind == 'move' ? 'The money goes back to the budgets it came from.' : 'Your budgets go back to how they were before it.', style: context.text.bodyLarge),
+        content: Text(e.kind == 'manual' ? 'Closing the month will offer this money again.' : e.kind == 'wrap' || e.kind == 'move' ? 'The money goes back to the budgets it came from.' : 'Your budgets go back to how they were before it.', style: context.text.bodyLarge),
         actions: [
           TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('Keep it')),
           FilledButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('Undo')),
@@ -66,7 +66,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
             builder: (context, entries) => Refreshable(
               data: widget.data,
               child: ListView(physics: const AlwaysScrollableScrollPhysics(), children: entries.isEmpty
-                ? [Padding(padding: const EdgeInsets.all(32), child: Text('Money moved between budgets, by you, the weekly wrap-up or the monthly tidy-up, shows up here.', textAlign: TextAlign.center, style: context.text.bodyLarge))]
+                ? [Padding(padding: const EdgeInsets.all(32), child: Text('Money moved between budgets, by you, the weekly wrap-up or closing a month, shows up here.', textAlign: TextAlign.center, style: context.text.bodyLarge))]
                 : [
                     for (final e in entries)
                       ListTile(

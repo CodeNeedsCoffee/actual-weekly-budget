@@ -42,6 +42,7 @@ String monthDay(DateTime d) => '${_months[d.month - 1].substring(0, 3)} ${d.day}
 
 /// "December", from a date or a "2026-12" month.
 String monthName(DateTime d) => _months[d.month - 1];
+String nextMonthOf(String yearMonth) => _months[int.parse(yearMonth.substring(5, 7)) % 12];
 String monthOf(String yearMonth) => _months[int.parse(yearMonth.substring(5, 7)) - 1];
 
 /// "Friday, Jan 1".
@@ -73,7 +74,7 @@ String pastDayInline(DateTime d) {
 String clockTime(DateTime d) => '${d.hour % 12 == 0 ? 12 : d.hour % 12}:${d.minute.toString().padLeft(2, '0')} ${d.hour < 12 ? 'AM' : 'PM'}';
 
 /// When a reminder comes: "Sundays around 10:00 AM", "Every day around 7:00 PM". The phone may be some minutes late.
-String planWhen(ReminderPlan p) => '${p.day == 0 ? 'Every day' : '${_days[p.day - 1]}s'} around ${clockTime(DateTime(2000, 1, 1, p.minutes ~/ 60, p.minutes % 60))}';
+String planWhen(ReminderPlan p) => '${p.day == ReminderPlan.monthEnd ? 'The last day of the month' : p.day == 0 ? 'Every day' : '${_days[p.day - 1]}s'} around ${clockTime(DateTime(2000, 1, 1, p.minutes ~/ 60, p.minutes % 60))}';
 
 /// When a saved copy is from: "7:10 AM today", "yesterday at 7:10 PM", "Dec 12".
 String savedWhen(DateTime at) => switch (daysBetween(at, today)) {

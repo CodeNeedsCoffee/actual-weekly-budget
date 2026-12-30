@@ -1,0 +1,6 @@
+* Every month starts with fresh budgets, also in the middle of a week. A short week gets its share by days.
+* Close the month (was Monthly tidy-up): the app offers it on the last day, and you can still do it any time in the next month.
+* Money left from earlier months is shown apart.
+* A reminder for the last day of the month, in Settings.
+
+Update the bridge on your server too: fresh months and closing need it.

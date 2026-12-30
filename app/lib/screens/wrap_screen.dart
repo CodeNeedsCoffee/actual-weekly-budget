@@ -21,7 +21,9 @@ class WrapScreen extends StatefulWidget {
       ? w.decision!.moved
           ? 'Last week is covered'
           : 'Last week was carried over'
-      : w.over.isEmpty
+      : w.freshMonth
+          ? 'A new month started fresh'
+          : w.over.isEmpty
           ? 'Nothing was over last week'
           : '${dollarsUp(w.totalOver)} over in ${plural(w.over.length, 'budget')}';
 
@@ -230,7 +232,9 @@ class _WrapScreenState extends State<WrapScreen> {
     final d = w.decision, plan = _data.plans[Repeating.wrap]!;
     final who = d == null || d.by.isEmpty || d.by == _data.me ? 'You' : d.by;
     final back = w.left.where((l) => !l.savings).toList();
-    final (title, message) = d == null
+    final (title, message) = w.freshMonth
+        ? ('${monthName(today)} started fresh', 'What ${monthOf(w.to)} left or went over by isn’t carried into it. Closing ${monthOf(w.to)}, under More, settles that.')
+        : d == null
         ? (
             'Nothing was over last week',
             back.isEmpty ? 'Every budget starts on its usual week.' : 'What was left is yours to spend this week: ${nameList([for (final b in back) '${dollars(b.amount)} more in ${b.name}'])}.',

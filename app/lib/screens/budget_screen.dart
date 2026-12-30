@@ -62,8 +62,12 @@ class _BudgetScreenState extends State<BudgetScreen> {
             ? 'Nothing left for $month.'
             : '${dollars(b.monthRemaining)} left for the rest of $month.';
     final tips = [
-      if (!b.monthly) b.remainingThisWeek < 0 ? 'Next week starts that much lower, unless you cover it in the weekly wrap-up.' : 'What you don’t spend this week is added to the next.',
-      if (b.older <= -100) 'It is also ${dollarsUp(b.older)} over from before. That isn’t in these numbers: the monthly tidy-up, under More, helps you catch up.',
+      if (w.endsMonth)
+        '${monthName(DateTime(w.end.year, w.end.month + 1))} starts fresh, whatever is left or over here.'
+      else if (!b.monthly)
+        b.remainingThisWeek < 0 ? 'Next week starts that much lower, unless you cover it in the weekly wrap-up.' : 'What you don’t spend this week is added to the next.',
+      if (b.older <= -100) 'It is also ${dollarsUp(b.older)} over from before $month. That isn’t in these numbers: closing the month, under More, helps you catch up.',
+      if (b.saved >= 100) 'There is also ${dollars(b.saved)} left from before $month, for when this runs out.',
     ];
     return [
       MergeSemantics(
@@ -80,7 +84,7 @@ class _BudgetScreenState extends State<BudgetScreen> {
         const SizedBox(height: 22),
         Meter(fraction: t.used, color: t.color ?? context.scheme.primary, height: 16),
         const SizedBox(height: 14),
-        _Line('A usual week', b.usual),
+        _Line(w.days < 7 ? 'This week’s share, for ${plural(w.days, 'day')}' : 'A usual week', b.usual),
         if (b.carry.abs() >= 100) _Line(b.carry < 0 ? 'Over from earlier weeks' : 'Left from earlier weeks', b.carry, signed: true),
         _Line('Spent this week', -b.spentThisWeek, signed: true),
       ],

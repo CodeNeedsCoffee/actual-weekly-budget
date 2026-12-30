@@ -97,7 +97,7 @@ HOW TO REVIEW WITHOUT A SERVER
 Open the app, scroll down on the first screen and tap “Try the demo”. No account or login is needed. The demo opens every main page with made-up numbers and sends nothing. Tap “Leave” at the top to return to the first screen.
 
 1. SCREEN RECORDING
-Attached, recorded on a physical iPhone. It starts by launching the app and goes through the main pages of the demo. The Face ID and notification questions appear only after someone connects to their own server, so they are not in the demo: Face ID keeps the login on the phone private, and notifications are for reminders the user turns on.
+Attached: two recordings from the same physical iPhone, joined. It starts by launching the app and goes through the main pages of the demo. The Face ID and notification questions appear only after someone connects to their own server, so they are not in the demo: Face ID keeps the login on the phone private, and notifications are for reminders the user turns on.
 
 2. PURPOSE AND AUDIENCE
 Weekly Grind is for people who keep their household budget in Actual Budget, an open source budgeting program they run on their own server. It shows what is left to spend this week, and answers “can I afford this?” before a purchase.

@@ -143,14 +143,28 @@ class AppData extends ChangeNotifier {
       });
   Future<void> loadHistory() => _fill(history, () async => (await client.balancingLog()).reversed.toList());
 
+  /// The months waiting to be closed.
+  List<ClosingMonth> months = const [];
+  String? _closing;
+
+  /// Looks at another month in [tidy].
+  Future<void> look(String month) {
+    _closing = month;
+    tidy.value = null;
+    return loadTidy();
+  }
+
   Future<void> loadTidy() => _fill(tidy, () async {
+        months = await client.months();
+        final closing = months.where((m) => m.month == _closing).firstOrNull ?? months.where((m) => m.due).firstOrNull ?? months.firstOrNull;
+        final month = closing?.month;
         final r = await Future.wait<Object?>([
-          client.balancingProposal(),
-          client.rebalanceProposal(includeSavings: false),
-          client.sweepProposal().then<SweepProposal?>((s) => s, onError: (_) => null),
+          client.balancingProposal(month: month),
+          client.rebalanceProposal(includeSavings: false, month: month),
+          client.sweepProposal(month: month).then<SweepProposal?>((s) => s, onError: (_) => null),
           client.recovery(),
         ]);
-        return TidyPlan(extra: r[0] as BalanceProposal, spare: r[1] as RebalanceProposal, sweep: r[2] as SweepProposal?, recovery: r[3] as Recovery);
+        return TidyPlan(closing: closing, extra: r[0] as BalanceProposal, spare: r[1] as RebalanceProposal, sweep: r[2] as SweepProposal?, recovery: r[3] as Recovery);
       });
 
   /// Someone else may have changed things since, so a look at the app starts from fresh numbers.
@@ -201,12 +215,19 @@ class AppData extends ChangeNotifier {
   // ---- Kept on this phone: which groups are folded, and the repeating reminders ----
 
   final closed = <String>{};
-  final plans = {Repeating.wrap: const ReminderPlan(day: DateTime.sunday, minutes: 10 * 60), Repeating.sort: const ReminderPlan(day: 0, minutes: 19 * 60)};
+  final plans = {Repeating.month: const ReminderPlan(day: ReminderPlan.monthEnd, minutes: 18 * 60), Repeating.wrap: const ReminderPlan(day: DateTime.sunday, minutes: 10 * 60), Repeating.sort: const ReminderPlan(day: 0, minutes: 19 * 60)};
   bool _phoneRead = false;
   String get _phoneKey => '${client.baseUrl}#phone';
 
   Future<void> _loadPhone() async {
-    if (_phoneRead) return;
+    if (_phoneRead) {
+      // The phone cannot repeat "the last day of the month" by itself, so the next one is set whenever the app is used.
+      final p = plans[Repeating.month]!;
+      try {
+        if (p.on) await reminders.repeat(Repeating.month, p.next(clock()), ask: false);
+      } catch (_) {}
+      return;
+    }
     _phoneRead = true;
     try {
       final saved = await client.cache?.get(_phoneKey);

@@ -7,7 +7,7 @@ const q = () => {
   return chain;
 };
 
-test('reads each category with what was spent before and in this week, and the months since the start', async () => {
+test('reads each category with what was spent before and in this week', async () => {
   const month = (m) => ({
     categoryGroups: [
       { name: 'Income', is_income: true, categories: [{ id: 'i', name: 'Pay', balance: 0 }] },
@@ -33,6 +33,5 @@ test('reads each category with what was spent before and in this week, and the m
     }),
   };
   const now = { id: 'g', name: 'Groceries', group: 'Food', budgeted: 12000, balance: 9000, spent: -5000, before: -3000, thisWeek: -2000 };
-  assert.deepEqual(await readCategories(client, '2026-11-24', '2026-10'), [{ ...now, earlier: [{ budgeted: 10000, spent: -8500, rolledIn: 500 }] }]);
-  assert.deepEqual(await readCategories(client, '2026-11-24', '2026-12'), [{ ...now, earlier: [] }]);
+  assert.deepEqual(await readCategories(client, '2026-11-24'), [now]);
 });

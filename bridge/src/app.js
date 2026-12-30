@@ -1,5 +1,5 @@
 import Fastify from 'fastify';
-import { weeklyPosition, weekInMonth, dayBefore } from './weekly.js';
+import { weeklyPosition, weekInMonth, dayBefore, monthBounds } from './weekly.js';
 import { affordCheck } from './afford.js';
 import { suggestCategory } from './suggest.js';
 import { readStatement, statementSplit, statementState, createStatements } from './statements.js';
@@ -84,13 +84,14 @@ export function buildApp({ token, people = [{ id: 'person_1', name: '', token }]
   }
 
   async function positions(today) {
-    const cats = await actual.categories(today, household.since(actual.today()));
+    const cats = await actual.categories(today);
+    const savings = (fcfg.savingsCategory ?? 'Savings').toLowerCase();
     const moved = movedIn(today.slice(0, 7));
     return cats.map((c) => ({
       id: c.id,
       name: c.name,
       group: c.group,
-      ...weeklyPosition({ ...c, today, moved: moved.get(c.id) ?? 0, pace: household.pace(c) }),
+      ...weeklyPosition({ ...c, today, moved: moved.get(c.id) ?? 0, pace: household.pace(c), saves: c.name.toLowerCase() === savings }),
     }));
   }
 
@@ -151,15 +152,12 @@ export function buildApp({ token, people = [{ id: 'person_1', name: '', token }]
   });
 
   // ---- Weekly wrap-up: cover what last week went over by with what other budgets had left ----
-  // The changes go into the month last week was in, so a week that ends a month settles that month.
+  // A month's last week is settled by closing the month, and the next one starts fresh: nothing to wrap up in its first week.
   async function buildWrap() {
     const today = actual.today();
     const last = weekInMonth(dayBefore(weekInMonth(today).from));
-    // The weekly budgets start fresh, so nothing is handed on from the month before them.
-    if (last.to.slice(0, 7) !== today.slice(0, 7) && last.to.slice(0, 7) < household.since(today)) return { ...last, over: [], left: [], suggested: [] };
-    // What Savings has now says nothing about the month before, so it is only offered within the month.
-    const savings = last.to.slice(0, 7) === today.slice(0, 7) ? (fcfg.savingsCategory ?? 'Savings') : '';
-    return { ...last, ...wrapUp(await positions(today), { savings }) };
+    if (last.to.slice(0, 7) !== today.slice(0, 7)) return { ...last, freshMonth: true, over: [], left: [], suggested: [] };
+    return { ...last, ...wrapUp(await positions(today), { savings: fcfg.savingsCategory ?? 'Savings' }) };
   }
   function wrapDecision(to) {
     const entry = balancingLog.entries().filter((e) => e.kind === 'wrap' && e.week === to).at(-1);
@@ -206,6 +204,35 @@ export function buildApp({ token, people = [{ id: 'person_1', name: '', token }]
     const { to, again } = req.body ?? {};
     if (!dateOk(to)) return reply.code(400).send({ error: 'to must be YYYY-MM-DD' });
     household.setLeftAlone(again === true ? null : { to, at: new Date().toISOString(), by: req.person.name });
+    return { ok: true };
+  });
+
+  // ---- Closing a month: settled with the plans below, then marked as done ----
+  // On its last day a month can be closed, and after that until the next one ends. Newest first.
+  function closable() {
+    const today = actual.today(), month = today.slice(0, 7), before = dayBefore(monthBounds(today).start).slice(0, 7);
+    return today === monthBounds(today).end ? [month, before] : [before];
+  }
+
+  app.get('/months', async () => {
+    const first = household.firstMonth(actual.today());
+    const inbox = await actual.uncategorized();
+    return {
+      months: closable().map((month) => ({
+        month,
+        ended: month < actual.today().slice(0, 7),
+        closed: household.closed(month),
+        due: month >= first && !household.closed(month),
+        unsorted: inbox.filter((t) => t.date.startsWith(month)).length,
+      })),
+    };
+  });
+
+  // Body: { month }, and { again: true } to open it again.
+  write('/months/close', async (req, reply) => {
+    const { month, again } = req.body ?? {};
+    if (!closable().includes(month)) return reply.code(409).send({ error: 'only the month that ends today and the one before can be closed' });
+    household.setClosed(month, again === true ? null : { at: new Date().toISOString(), by: req.person.name });
     return { ok: true };
   });
 

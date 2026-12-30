@@ -26,13 +26,13 @@ function household({ today = '2026-12-07', log } = {}) {
     today: () => world.today,
     listCategories: async () => Object.entries(names).map(([id, [name, group]]) => ({ id, name, group, isIncome: false })),
     uncategorized: async () => [{ id: 't', date: '2026-12-04', amount: -100, payee: 'x', account: 'a' }],
-    categories: async (day, since) => {
+    categories: async (day) => {
       const m = day.slice(0, 7);
       const sunday = new Date(Date.parse(day) - new Date(day).getUTCDay() * 86400000).toISOString().slice(0, 10);
       const from = sunday > `${m}-01` ? sunday : `${m}-01`;
       return Object.entries(names).map(([id, [name, group]]) => {
         const week = spent(id, from, day);
-        return { id, name, group, ...month(m, id), before: month(m, id).spent - week, thisWeek: week, earlier: m === '2027-01' && since <= '2026-12' ? [month('2026-12', id)] : [] };
+        return { id, name, group, ...month(m, id), before: month(m, id).spent - week, thisWeek: week };
       });
     },
     balancingMonths: async (months) => months.map((m) => ({ month: m, surplus: 0, cats: Object.keys(names).map((id) => ({ id, name: names[id][0], carryover: true, ...month(m, id) })) })),
@@ -42,7 +42,6 @@ function household({ today = '2026-12-07', log } = {}) {
     },
   };
   const home = createHousehold();
-  if (world.since) home.since(world.since);
   const app = buildApp({ token: 'tok', actual, household: home, balancingLog: log ?? createLog(join(mkdtempSync(join(tmpdir(), 'wrap-')), 'log.json')) });
   const call = async (method, url, payload) => {
     const r = await app.inject({ method, url, headers: { authorization: 'Bearer tok' }, payload });
@@ -130,25 +129,53 @@ test('moves that no longer fit are refused, and a failed one changes nothing', a
   assert.equal((await h.call('GET', '/wrap')).decision, null);
 });
 
-test('a new month starts clean at first, and after that carries the last week of the one before', async () => {
-  const fresh = household({ today: '2026-12-07' });
-  await fresh.week(); // the weekly budgets begin in January
-  fresh.spending.push(['2026-12-30', 'out', 40000]);
-  fresh.world.today = '2027-01-01';
-  assert.equal((await fresh.week()).out, 2000);
-  assert.deepEqual((await fresh.call('GET', '/wrap')).over, []);
-
+test('a new month starts fresh, with nothing to wrap up in its first week', async () => {
   const h = household({ today: '2027-01-01' });
-  h.home.since('2026-11-15'); // began in December
-  h.spending.push(['2026-12-30', 'out', 35500], ['2026-12-30', 'food', 26500], ['2026-12-30', 'fun', 31000]);
-  let w = await h.week();
-  assert.deepEqual([w.out, w.food, w.fun], [2000 - 4500, 2000 + 4500, 2000]);
+  h.spending.push(['2026-12-30', 'out', 35500], ['2026-12-30', 'food', 26500], ['2026-12-30', 'rent', 90000]);
+  const w = await h.week();
+  assert.deepEqual([w.out, w.food, w.fun, w.rent], [2000, 2000, 2000, 100000]);
   const wrap = await h.call('GET', '/wrap');
-  assert.deepEqual([wrap.from, wrap.to], ['2026-12-27', '2026-12-31']);
-  await h.call('POST', '/wrap/apply', { to: wrap.to, moves: wrap.suggested });
-  w = await h.week();
-  assert.deepEqual([w.out, w.food, w.fun], [2000, 2000, 2000]);
+  assert.deepEqual([wrap.freshMonth, wrap.over, wrap.left, wrap.decision], [true, [], [], null]);
+  h.world.today = '2027-01-04'; // the first whole week has January's short one behind it
+  h.spending.push(['2027-01-02', 'out', 2500]);
+  assert.deepEqual((await h.call('GET', '/wrap')).over.map((o) => [o.id, o.amount]), [['out', 500]]);
+});
+
+test('a month can be closed on its last day and all through the next month', async () => {
+  const h = household({ today: '2026-12-30' });
+  const months = async () => (await h.call('GET', '/months')).months;
+  const close = (month, more) => h.call('POST', '/months/close', { month, ...more });
+  // Used for the first time in December, so nobody is asked about November.
+  assert.deepEqual((await months()).map((m) => [m.month, m.ended, m.due]), [['2026-11', true, false]]);
+  assert.equal((await close('2026-12')).status, 409);
+
+  h.world.today = '2026-12-31';
+  assert.deepEqual((await months()).map((m) => [m.month, m.ended, m.due, m.unsorted]), [['2026-12', false, true, 1], ['2026-11', true, false, 0]]);
+  for (const day of ['2027-01-01', '2027-01-18']) {
+    h.world.today = day;
+    assert.deepEqual((await months()).map((m) => [m.month, m.ended, m.due]), [['2026-12', true, true]]);
+  }
+  h.world.today = '2027-01-31';
+  assert.deepEqual((await months()).map((m) => [m.month, m.due]), [['2027-01', true], ['2026-12', true]]);
+
+  assert.equal((await close('2026-12')).status, 200);
+  assert.deepEqual((await months()).map((m) => [m.month, m.due, !!m.closed]), [['2027-01', true, false], ['2026-12', false, true]]);
+  await close('2026-12', { again: true });
+  assert.equal((await months())[1].closed, null);
+  assert.equal((await close('2026-10')).status, 409);
+  assert.equal((await close()).status, 409);
+});
+
+test('on the last day the plans settle the month that is ending', async () => {
+  const h = household({ today: '2026-12-31' });
+  h.spending.push(['2026-12-30', 'out', 35500], ['2026-12-30', 'food', 26500], ['2026-12-30', 'fun', 31000]);
+  const plan = await h.call('GET', '/rebalance/proposal?from=2026-12&to=2026-12');
+  assert.equal(plan.total, 4500);
+  assert.equal((await h.call('POST', '/rebalance/apply', { id: plan.id, from: '2026-12', to: '2026-12' })).status, 200);
   assert.equal(h.budgets['2026-12'].out, 35500);
+  h.world.today = '2027-01-01';
+  const w = await h.week();
+  assert.deepEqual([w.out, w.food], [2000, 2000]);
 });
 
 test('a budget can be switched between by the week and by the month', async () => {

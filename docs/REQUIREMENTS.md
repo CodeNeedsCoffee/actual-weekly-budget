@@ -11,7 +11,8 @@ Look at something this week and understand whether it is within budget to buy. E
 - Turn monthly budgets into what is left this week. Weeks run Sunday to Saturday and end early when the month does.
 - "Can I afford it?": enter a price and a budget, and get yes, yes but, or better not.
 - When a price does not fit, move what is missing from another budget that has it left this week.
-- Use the balance carried over from earlier months, not only this month's amount.
+- Every month starts with fresh budgets, also in the middle of a week. A short week gets its share by days.
+- Show money left from earlier months apart, and use it only once this month's amount is gone. Savings keeps adding up.
 
 ### 2. Sorting purchases
 - Sort new purchases one at a time, with as few taps as possible, and show how many are waiting.
@@ -28,8 +29,9 @@ Look at something this week and understand whether it is within budget to buy. E
 - Ask the banks for new purchases from the app, and on the bridge's own schedule (`BANK_SYNC_HOURS`).
 - Show when each account last updated and warn when one is behind.
 
-### 5. Weekly wrap-up and monthly tidy-up
-- Settle what last week went over by, from budgets that had money left, or carry it over.
+### 5. Weekly wrap-up and closing the month
+- Settle what last week went over by, from budgets that had money left, or carry it over. In the first week of a month there is nothing to settle.
+- Offer to close the month on its last day, and at any time in the month after. Say when purchases are still unsorted, and let a closed month be opened again.
 - Cover overspent budgets at the end of the month: from extra income first, then from budgets with money to spare, and from Savings last.
 - Extra income is what came in above the budgeted income. Months above and below it are netted.
 - Show every change before it is made, keep the earlier amounts, and allow it to be undone.

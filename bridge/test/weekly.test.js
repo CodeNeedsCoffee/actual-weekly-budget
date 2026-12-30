@@ -42,21 +42,33 @@ test('the weeks add up to the month, whatever the rounding', () => {
   assert.equal(usual.reduce((a, b) => a + b), 10001);
 });
 
-test('a finished month hands its difference on, but only what Actual rolled over', () => {
-  const dec = (rolledIn, earlier) => weeklyPosition({ today: '2026-12-02', budgeted: 31000, balance: rolledIn + 31000, spent: 0, before: 0, thisWeek: 0, earlier });
-  const november = { budgeted: 30000, spent: -34500, rolledIn: 0 };
-  assert.equal(dec(-4500, [november]).carry, -4500);
-  assert.equal(dec(0, [november]).carry, 0); // rolling over is off for this budget
-  // Debt from before the weekly budgets stays out of the week, and does not say the month is spent.
-  const old = dec(-204500, [{ ...november, rolledIn: -200000 }]);
-  assert.deepEqual([old.carry, old.older, old.monthRemaining, old.overspent], [-4500, -200000, 26500, 0]);
-  // The monthly tidy-up paid all of it off by raising November: that is no extra money for this week.
-  assert.equal(dec(0, [{ budgeted: 234500, spent: -34500, rolledIn: -200000 }]).carry, 0);
+test('a month starts fresh in the middle of a week, with a share for the days it has', () => {
+  // January 2027 begins on a Friday: two days of a $310 month, whatever December did.
+  const jan = (rolledIn, o = {}) => weeklyPosition({ today: '2027-01-01', budgeted: 31000, balance: rolledIn + 31000, spent: 0, before: 0, thisWeek: 0, ...o });
+  for (const december of [-4500, 0, 4500]) {
+    const p = jan(december);
+    assert.deepEqual([p.usual, p.carry, p.remainingThisWeek, p.monthRemaining, p.overspent, p.older], [2000, 0, 2000, 31000, 0, december]);
+    const bill = jan(december, { pace: 'monthly' });
+    assert.deepEqual([bill.remainingThisWeek, bill.overspent], [31000, 0]);
+  }
+  // The Sunday after is a whole week, and the last days of December were a short one too.
+  assert.equal(jan(0, { today: '2027-01-03' }).usual, 7000);
+  assert.equal(jan(0, { today: '2026-12-31' }).usual, 5000);
 });
 
-test('money saved up before counts for the month, not for the week', () => {
+test('money left from before steps in once the month has run out', () => {
   const p = nov({ before: -7000, rolledIn: 50000 });
-  assert.deepEqual([p.allowance, p.older, p.monthRemaining], [7000, 50000, 73000]);
+  assert.deepEqual([p.allowance, p.monthRemaining, p.saved], [7000, 23000, 50000]);
+  const bill = nov({ thisWeek: -40000, rolledIn: 50000, pace: 'monthly' });
+  assert.deepEqual([bill.remainingThisWeek, bill.overspent, bill.saved], [0, 0, 40000]);
+  const more = nov({ thisWeek: -90000, rolledIn: 50000, pace: 'monthly' });
+  assert.deepEqual([more.remainingThisWeek, more.overspent, more.saved], [-10000, 10000, 0]);
+  assert.equal(nov({ thisWeek: -40000, rolledIn: -50000, pace: 'monthly' }).remainingThisWeek, -10000); // old debt is not added
+});
+
+test('Savings adds up over the months', () => {
+  const p = nov({ budgeted: 5000, rolledIn: 50000, pace: 'monthly', saves: true });
+  assert.deepEqual([p.remainingThisWeek, p.monthRemaining, p.saved], [55000, 55000, 0]);
 });
 
 test('a bill is counted by the month', () => {

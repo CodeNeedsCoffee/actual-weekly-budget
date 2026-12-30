@@ -80,6 +80,9 @@ class FakeBridge {
   String me = 'Ann';
   Map? wrapped; // the decision about last week
   Map<String, dynamic>? rent; // a payment with an emailed statement, and what the bridge says about it
+  List? months; // what can be closed; null: a server from before closing
+  String date = '2026-12-23';
+  bool freshMonth = false;
   bool nothingOver = false, transfers = false;
   int unsorted = 0;
   final sent = <String>[]; // every write, as "path body"
@@ -125,6 +128,14 @@ class FakeBridge {
         wrapped = {'how': 'moved', 'by': me, 'total': total, 'logId': 'wrap'};
         return {'ok': true, 'logId': 'wrap'};
       }
+      if (u.path == '/months/close') {
+        final j = jsonDecode(r.body) as Map;
+        for (final m in months!) {
+          if (m['month'] != j['month']) continue;
+          m['closed'] = j['again'] == true ? null : {'at': '2026-12-31T20:00:00', 'by': me};
+          m['due'] = j['again'] == true;
+        }
+      }
       if (u.path == '/wrap/leave') wrapped = (jsonDecode(r.body) as Map)['again'] == true ? null : {'how': 'left', 'by': me};
       if (u.path.endsWith('revert') && (jsonDecode(r.body) as Map)['id'] == 'wrap') wrapped = null;
       if (u.path.endsWith('/apply')) {
@@ -145,7 +156,8 @@ class FakeBridge {
     final over = 38215 - (applied.contains('balancing') ? 24000 : 0) - (applied.contains('rebalance') ? 9300 : 0);
     return switch (u.path) {
       '/health' => {'ok': true, 'apiClientVersion': '1', 'name': me},
-      '/weekly' => {'date': '2026-12-23', 'categories': cats},
+      '/weekly' => {'date': date, 'categories': cats},
+      '/months' => months == null ? null : {'months': months},
       '/wrap' => () {
         final covered = wrapped?['total'] as int? ?? 0;
         return {
@@ -163,6 +175,7 @@ class FakeBridge {
             if (!nothingOver && covered < 4500) {'fromId': 'Groceries', 'toId': 'Eating out', 'amount': 4500 - covered},
           ],
           'unsorted': unsorted,
+          'freshMonth': freshMonth,
           'decision': wrapped,
         };
       }(),

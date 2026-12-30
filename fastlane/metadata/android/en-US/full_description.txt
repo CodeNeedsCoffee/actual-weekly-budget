@@ -4,6 +4,7 @@ Weekly Grind turns the monthly budget you keep in Actual Budget into what is lef
 * <b>Sort</b> asks where each new purchase belongs, one at a time.
 * <b>Coming up</b> shows whether your checking account holds until payday, even if pay is late.
 * <b>Weekly wrap-up</b> closes the week. What you left or went over by carries into the next one.
+* <b>Close the month</b> on its last day or any time in the month after. Every month starts with fresh budgets.
 
 Changes to your budget amounts are shown to you first, and you can undo them. A purchase in the wrong budget can be moved.
 

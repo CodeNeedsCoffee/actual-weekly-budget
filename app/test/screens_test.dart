@@ -325,7 +325,7 @@ void main() {
   testWidgets('the tidy-up asks, applies, and undoes all of it', (t) async {
     await start(t);
     await tap(t, 'More');
-    await tap(t, 'Monthly tidy-up');
+    await tap(t, 'Close the month');
     expect(seen('Question 1 of 2'), findsOneWidget);
     await tap(t, 'Yes, put it on Shopping');
     expect(seen('Question 2 of 2'), findsOneWidget);
@@ -339,17 +339,79 @@ void main() {
   testWidgets('saying no to everything changes nothing', (t) async {
     await start(t);
     await tap(t, 'More');
-    await tap(t, 'Monthly tidy-up');
+    await tap(t, 'Close the month');
     await tap(t, 'Not now');
     await tap(t, 'Not now');
     expect(seen('Nothing changed'), findsOneWidget);
     expect(bridge.sent, isEmpty);
   });
 
+  Map month(String m, {bool ended = true, bool due = true, int unsorted = 0}) => {'month': m, 'ended': ended, 'closed': null, 'due': due, 'unsorted': unsorted};
+
+  testWidgets('on its last day the month can be closed, and opened again', (t) async {
+    clock = () => DateTime(2026, 12, 31, 18);
+    await start(t, with_: FakeBridge()
+      ..date = '2026-12-31'
+      ..months = [month('2026-12', ended: false), month('2026-11', due: false)]);
+    expect(seen('Last day of December. January starts fresh tomorrow'), findsOneWidget);
+    await tap(t, 'December ends today. Close it?');
+    expect(find.text('Close December'), findsOneWidget);
+    expect(seen('What you buy today still counts for December'), findsOneWidget);
+    await tap(t, 'Not now');
+    await tap(t, 'Not now');
+    expect(seen('Ready to close December'), findsOneWidget);
+    expect(bridge.sent, isEmpty);
+    await t.tap(find.widgetWithText(FilledButton, 'Close December'));
+    await t.pumpAndSettle();
+    expect(bridge.sent, ['/months/close {"month":"2026-12"}']);
+    expect(seen('December is closed'), findsOneWidget);
+    expect(seen('January starts fresh tomorrow'), findsWidgets);
+    await tap(t, 'Open it again');
+    expect(bridge.sent.last, '/months/close {"month":"2026-12","again":true}');
+    expect(seen('Question 1 of 2'), findsOneWidget);
+    await tap(t, 'Yes, put it on Shopping');
+    await tap(t, 'Not now');
+    await t.tap(find.widgetWithText(FilledButton, 'Close December'));
+    await t.pumpAndSettle();
+    await tap(t, 'Undo');
+    expect(bridge.sent.sublist(bridge.sent.length - 2), ['/months/close {"month":"2026-12","again":true}', '/balancing/revert {"id":"balancing"}']);
+    await t.pageBack();
+    await t.pumpAndSettle();
+    expect(seen('December ends today. Close it?'), findsOneWidget);
+  });
+
+  testWidgets('a month nobody closed waits in the next one, whose budgets start fresh', (t) async {
+    clock = () => DateTime(2027, 1, 1, 9);
+    await start(t, with_: FakeBridge()
+      ..date = '2027-01-01'
+      ..freshMonth = true
+      ..nothingOver = true
+      ..months = [month('2026-12', unsorted: 2)]);
+    expect(seen('January started fresh. 1 day to go this week'), findsOneWidget);
+    expect(seen('Wrap up last week'), findsNothing);
+    await tap(t, 'Coffee');
+    expect(seen('This week’s share, for 2 days'), findsOneWidget);
+    await t.pageBack();
+    await t.pumpAndSettle();
+    await tap(t, 'More');
+    expect(seen('December: 2 quick questions'), findsOneWidget);
+    await tap(t, 'Weekly wrap-up');
+    expect(seen('Closing December, under More, settles that'), findsOneWidget);
+    await t.pageBack();
+    await t.pumpAndSettle();
+    await tap(t, 'This week');
+    await t.drag(find.byType(Scrollable).hitTestable().first, const Offset(0, 2000));
+    await t.pumpAndSettle();
+    await tap(t, 'Close December when you’re ready');
+    expect(seen('2 purchases from December aren’t sorted yet'), findsOneWidget);
+    await tap(t, 'Sort first');
+    expect(seen('What was this for?'), findsOneWidget);
+  });
+
   testWidgets('a failed tidy-up step stays on the question and says so', (t) async {
     await start(t);
     await tap(t, 'More');
-    await tap(t, 'Monthly tidy-up');
+    await tap(t, 'Close the month');
     bridge.failWrites = true;
     await tap(t, 'Yes, put it on Shopping');
     expect(seen('Can’t connect right now'), findsOneWidget);
@@ -486,6 +548,19 @@ void main() {
     expect(reminders.repeating, isEmpty);
   });
 
+  test('the reminder for the month comes on its last day, whatever its length', () {
+    const p = ReminderPlan(on: true, day: ReminderPlan.monthEnd, minutes: 18 * 60);
+    expect(p.next(DateTime(2026, 12, 30, 9)), DateTime(2026, 12, 31, 18));
+    expect(p.next(DateTime(2026, 12, 31, 18, 1)), DateTime(2027, 1, 31, 18));
+    expect(p.next(DateTime(2027, 1, 31, 19)), DateTime(2027, 2, 28, 18));
+    expect(planWhen(p), 'The last day of the month around 6:00 PM');
+  });
+
+  test('what was saved before counts once the month has run out', () {
+    final b = CategoryWeek(id: 'g', name: 'Gifts', group: 'x', allowance: 2000, spentThisWeek: 0, remainingThisWeek: 2000, monthRemaining: 5000, overspent: 0, usual: 2000, older: 9000, saved: 9000);
+    expect([for (final c in [2000, 5000, 14000, 14001]) afford(c, b)], [Verdict.yes, Verdict.tight, Verdict.tight, Verdict.no]);
+  });
+
   test('a Sunday reminder from an older version stays on, and the next time is right', () async {
     const sunday = ReminderPlan(day: 7, minutes: 600), daily = ReminderPlan(day: 0, minutes: 420);
     expect(sunday.next(DateTime(2026, 12, 27, 9)), DateTime(2026, 12, 27, 10));
@@ -511,7 +586,7 @@ void main() {
     await tap(t, 'Use these amounts');
     await tap(t, 'Yes, cover it all');
     await tap(t, 'Done');
-    await tap(t, 'Monthly tidy-up');
+    await tap(t, 'Close the month');
     await t.pageBack();
     await t.pumpAndSettle();
     await tap(t, 'Money in');
@@ -612,7 +687,7 @@ void main() {
       await tap(t, page);
       await check(page);
     }
-    for (final page in ['Weekly wrap-up', 'Monthly tidy-up', 'Bank accounts', 'Undo a past change']) {
+    for (final page in ['Weekly wrap-up', 'Close the month', 'Bank accounts', 'Undo a past change']) {
       await tap(t, page);
       await check(page);
       await t.pageBack();

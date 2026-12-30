@@ -43,7 +43,7 @@ const fake = {
   setBudget: async (month, id, cents) => { (fake.budgetWrites ??= []).push([month, id, cents]); },
   setCategory: async (id, categoryId) => (id === 'taken' ? { error: 'already sorted', categoryId: 'c1' } : (fake.last = [id, categoryId], { ok: true })),
   // Nov 22 to 28 is $70 of a $300 month; $210 went before it.
-  categories: async () => [{ id: 'c1', name: 'Groceries', group: 'Food', budgeted: 30000, balance: 8000, spent: -22000, before: -21000, thisWeek: -1000, earlier: [] }],
+  categories: async () => [{ id: 'c1', name: 'Groceries', group: 'Food', budgeted: 30000, balance: 8000, spent: -22000, before: -21000, thisWeek: -1000 }],
   accounts: async () => [{ id: 'chk', name: 'Checking' }, { id: 'sav', name: 'Savings' }],
   purchases: async (id, today) => (fake.listed = [id, today], []),
   deposits: async (since) => (fake.since = since, []),
@@ -505,7 +505,7 @@ test('money moves between two budgets for this week, and comes back with undo', 
   ];
   const actual = {
     ...fake,
-    categories: async () => cats.map((c) => ({ ...c, balance: c.budgeted + c.spent, earlier: [] })),
+    categories: async () => cats.map((c) => ({ ...c, balance: c.budgeted + c.spent })),
     balancingMonths: async () => [{ month: '2026-11', surplus: 0, cats }],
     setBudget: async (month, id, cents) => { cats.find((c) => c.id === id).budgeted = cents; },
   };

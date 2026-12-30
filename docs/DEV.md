@@ -47,8 +47,8 @@ How it works: the 14-day forecast uses worst-case amounts for "approximately" an
 `GET /weekly` returns every budget in Actual's own order, with its `group`. The math is in `src/weekly.js`:
 - `usual` is the budget's share of the month for the days of this week (a week is cut where the month ends).
 - `carry` is all of what earlier weeks left (+) or went over by (-). Nothing is spread out: $45 over means the next week starts $45 lower. `allowance = usual + carry`.
-- At the end of a month the carry goes into the next one, but never more than Actual rolled over itself, so what the monthly tidy-up settles is settled here too.
-- The weekly budgets begin with the first full month after the bridge first ran (`since` in `household.json`). What was over or saved before that is `older` and stays out of the week.
+- Every month starts fresh: `carry` begins at 0 on the 1st, also in the middle of a week, for weekly and monthly budgets alike. Only the Savings category keeps adding up.
+- What Actual rolled over from earlier months is reported apart: `saved` (money left) steps in only when the month's own money is gone, `older` (still over) changes no number.
 - `pace` is `weekly` or `monthly`. Bills, subscriptions and savings start out monthly, guessed from their names (`src/household.js`): only what is left this month counts and they take no part in the wrap-up. `POST /budgets/:id/pace { pace }` changes it for everyone.
 
 ## Moving money between two budgets
@@ -58,6 +58,7 @@ How it works: the 14-day forecast uses worst-case amounts for "approximately" an
 - `GET /wrap` says what last week's budgets went over by (`over`), what others had `left`, a `suggested` set of moves (largest first, never Savings), how many of that week's purchases are `unsorted`, and the `decision` if someone already made one.
 - `POST /wrap/apply { to, moves: [{ fromId, toId, amount }] }` moves budget in the month that week was in. Any part of an amount can be covered, from several budgets; the rest is carried over as usual. More than a budget had left, or than another was over by, answers 409.
 - `POST /wrap/leave { to }` records that everything is carried over as it is; with `again: true` the question comes back.
+- In the first week of a month there is nothing to wrap up: `freshMonth` is true and the lists are empty. The month before is settled by closing it.
 - It is logged like the other changes. `POST /balancing/revert` passes the amounts back instead of restoring the old ones, so it stays right when the budgets changed since.
 
 ## Sorting purchases
@@ -69,6 +70,11 @@ How it works: the 14-day forecast uses worst-case amounts for "approximately" an
 - `GET /purchases?category=` lists what went into one category this month up to the end of this week, newest first: `here` is its part, `parts` all of it, and `week` the first day of this week. `fixed` ones are tied to another account and cannot be moved.
 - `POST /purchases/:id { was, parts }` puts a sorted purchase into other categories, with the same rules as a deposit below. Amounts are signed like the purchase.
 - `GET /deposits` lists money that came in during the last 90 days and is sorted, with its parts. `POST /deposits/:id { was, parts }` puts one into other categories; `was` is how the caller saw it, and a deposit that changed since is left alone (409). Transfers, and deposits with a transfer among their parts, are left out.
+
+## Closing a month
+- `GET /months` lists the months that can be closed, newest first: `ended`, `closed` (`{ at, by }` or null), `due` (ended and not closed) and how many of its purchases are `unsorted`. That is last month, and this month on its last day. Months from before the bridge knew about closing are never `due`.
+- `POST /months/close { month }` marks one as closed for everyone; `again: true` opens it again. Any other month answers 409. Closing is a note in `household.json`: it changes no budget amount and locks nothing, so a late purchase can still be sorted into it.
+- The amounts are settled by the plans below, asked for with that month as `from` and `to`. An older bridge without `/months` answers 404 and the app then leaves closing out.
 
 ## Month-end helper (extra-income pool)
 Config keys (same file as the forecast): `balancingFrom` (first month, `YYYY-MM`), optional `baseIncome` (`{ "<income category>": cents }`, overrides the budgeted income base) with `baseIncomeUntil` (`YYYY-MM`, the last month it counts), `excludeIncome` (income categories to ignore, default `starting balances`).
@@ -93,16 +99,17 @@ Moves free budget into the Savings category. "Free" is spare balance left after 
 - Budgets are plans, not cash. The cash check warns when moving that much real money to the Savings account could leave Checking under the buffer.
 
 ## Recovery tracker
-`GET /recovery?from=` (defaults to `balancingFrom`) returns, per month from `from` to the current month, the running overspend, the extra income received and the amount applied, plus totals: `poolRemaining` (extra income not yet used), `overspentNow`, and `leftToRecover` (what is still overspent after the unused extra income is counted). The current month's extra income is not counted until the month ends. The app shows the totals at the end of the Monthly tidy-up.
+`GET /recovery?from=` (defaults to `balancingFrom`) returns, per month from `from` to the current month, the running overspend, the extra income received and the amount applied, plus totals: `poolRemaining` (extra income not yet used), `overspentNow`, and `leftToRecover` (what is still overspent after the unused extra income is counted). The current month's extra income is not counted until the month ends. The app shows the totals at the end of Close the month.
 
 ## App behaviour
-- Four tabs: This week, Sort, Coming up, More (Weekly wrap-up, Monthly tidy-up, Money in, Bank accounts, Undo a past change, Settings). `AppData` holds everything loaded, so a change on one screen reaches the others.
+- Four tabs: This week, Sort, Coming up, More (Weekly wrap-up, Close the month, Money in, Bank accounts, Undo a past change, Settings). `AppData` holds everything loaded, so a change on one screen reaches the others.
 - The app opens straight into the tabs when an address and token are saved (Settings > Connect to another server clears them).
 - Reads are saved on the phone. This week and Coming up show the saved copy at once while the fresh one loads. When the bridge cannot be reached (after two more tries) a note says how old the numbers are; it retries from there, and when the app comes back to the front. Writes always need the bridge. The saved copy is cleared when the connection is changed.
 - "Can I afford it?" is answered on the phone from the weekly numbers with the same rules as `POST /afford`.
 - Sort (`Sorter`) saves in the background, one write at a time and in order. A purchase that could not be saved comes back to the list; undo removes the category or split on the server.
 - Sort offers to do the same for other purchases from the shop that was just sorted (`Sorter.alike`); one Undo brings all of them back.
-- Repeating reminders (wrap-up, sorting) are set in Settings and kept in the encrypted copy. They are scheduled on the phone, so the sorting one cannot know whether anything is waiting.
+- This week offers to close the month on its last day, and through the next month until someone does.
+- Repeating reminders (wrap-up, sorting, last day of the month) are set in Settings and kept in the encrypted copy. They are scheduled on the phone, so the sorting one cannot know whether anything is waiting.
 - Coming up: "Remind me" sets one local notification (9 AM on the last day to move the money, or 5 PM) without amounts. "I moved it" hides the to-do for a week, unless more is needed. Both are kept in the encrypted copy.
 - `app/test/fake_bridge.dart` is a bridge with made-up numbers for widget tests.
 

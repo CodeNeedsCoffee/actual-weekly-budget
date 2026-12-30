@@ -11,6 +11,7 @@ class CategoryWeek {
     required this.usual,
     this.carry = 0,
     this.older = 0,
+    this.saved = 0,
     this.monthly = false,
   });
 
@@ -26,6 +27,7 @@ class CategoryWeek {
         usual: j['usual'] as int? ?? j['allowance'] as int,
         carry: j['carry'] as int? ?? 0,
         older: j['older'] as int? ?? 0,
+        saved: j['saved'] as int? ?? 0,
         monthly: j['pace'] == 'monthly',
       );
 
@@ -35,7 +37,8 @@ class CategoryWeek {
   final int allowance, spentThisWeek, remainingThisWeek, monthRemaining, overspent; // cents
   final int usual; // what a week normally gets
   final int carry; // what earlier weeks left (+) or went over by (-), already in [allowance]
-  final int older; // from before the weekly budgets began, and in none of the numbers above when negative
+  final int older; // what the months before rolled into this one: over (-) or left (+)
+  final int saved; // what of [older] is still there, for when the month's own money runs out
   final bool monthly; // a bill or savings: only the month counts, and [remainingThisWeek] is all of it
 }
 
@@ -50,7 +53,7 @@ class BudgetGroup {
 
 /// This week's budgets, and the day they run until.
 class WeekView {
-  WeekView({required this.date, required this.end, required this.budgets});
+  WeekView({required this.date, required this.start, required this.end, required this.budgets});
 
   factory WeekView.fromJson(Map<String, dynamic> j) {
     final cats = j['categories'] as List;
@@ -59,12 +62,18 @@ class WeekView {
     final monthEnd = DateTime(date.year, date.month + 1, 0);
     var end = DateTime(date.year, date.month, date.day + 6 - date.weekday % 7); // Saturday
     if (end.isAfter(monthEnd)) end = monthEnd;
-    return WeekView(date: date, end: end, budgets: [for (final c in cats) CategoryWeek.fromJson(c as Map<String, dynamic>)]);
+    final first = DateTime(date.year, date.month);
+    var start = DateTime(date.year, date.month, date.day - date.weekday % 7); // Sunday
+    if (start.isBefore(first)) start = first;
+    return WeekView(date: date, start: start, end: end, budgets: [for (final c in cats) CategoryWeek.fromJson(c as Map<String, dynamic>)]);
   }
 
-  final DateTime date, end;
+  final DateTime date, start, end;
   final List<CategoryWeek> budgets;
 
+  /// Fewer than seven when the month began or ends in the middle of the week.
+  int get days => end.day - start.day + 1;
+  bool get startsMonth => start.day == 1;
   bool get endsMonth => DateTime(end.year, end.month, end.day + 1).day == 1;
 
   /// Budgets with something going on this week: the most over first, then the least left.
@@ -81,11 +90,11 @@ class WeekView {
   List<CategoryWeek> get quiet => budgets.where((b) => !b.active).toList();
 }
 
-/// Can [cents] be spent from a budget? `no` past the month's money, `tight` past this week's share.
+/// Can [cents] be spent from a budget? `no` past the month's money and what was saved before, `tight` past this week's share.
 /// Worked out on the phone from numbers already on screen, so the answer is instant.
 enum Verdict { yes, tight, no }
 
-Verdict afford(int cents, CategoryWeek b) => cents > b.monthRemaining
+Verdict afford(int cents, CategoryWeek b) => cents > b.monthRemaining + b.saved
     ? Verdict.no
     : cents > b.remainingThisWeek
         ? Verdict.tight
@@ -384,7 +393,7 @@ class WrapDecision {
 
 /// Last week, ready to be settled.
 class WeekWrap {
-  WeekWrap({required this.to, required this.over, required this.left, required this.suggested, required this.unsorted, this.decision});
+  WeekWrap({required this.to, required this.over, required this.left, required this.suggested, required this.unsorted, this.decision, this.freshMonth = false});
   factory WeekWrap.fromJson(Map<String, dynamic> j) => WeekWrap(
         to: j['to'] as String,
         over: [for (final b in j['over'] as List) WrapBudget.fromJson(b as Map<String, dynamic>)],
@@ -392,12 +401,14 @@ class WeekWrap {
         suggested: CoverPlan.of([for (final m in j['suggested'] as List) (from: (m as Map)['fromId'] as String, to: m['toId'] as String, amount: m['amount'] as int)]),
         unsorted: j['unsorted'] as int,
         decision: j['decision'] == null ? null : WrapDecision.fromJson(j['decision'] as Map<String, dynamic>),
+        freshMonth: j['freshMonth'] as bool? ?? false,
       );
   final String to; // its last day
   final List<WrapBudget> over, left;
   final CoverPlan suggested;
   final int unsorted;
   final WrapDecision? decision;
+  final bool freshMonth; // last week was in another month, which is settled by closing it
 
   int get totalOver => over.fold(0, (s, b) => s + b.amount);
 
@@ -431,9 +442,33 @@ class CoverPlan {
       ];
 }
 
-/// What the monthly tidy-up can do right now.
+/// A month that can be closed: the one that ends today, or the one before.
+class ClosingMonth {
+  ClosingMonth({required this.month, required this.ended, required this.due, required this.unsorted, this.closedAt, this.closedBy = ''});
+  factory ClosingMonth.fromJson(Map<String, dynamic> j) {
+    final closed = j['closed'] as Map<String, dynamic>?;
+    return ClosingMonth(
+      month: j['month'] as String,
+      ended: j['ended'] as bool,
+      due: j['due'] as bool,
+      unsorted: j['unsorted'] as int,
+      closedAt: closed == null ? null : DateTime.parse(closed['at'] as String).toLocal(),
+      closedBy: closed?['by'] as String? ?? '',
+    );
+  }
+  final String month; // "2026-12"
+  final bool ended; // false on its last day
+  final bool due; // nobody closed it yet
+  final int unsorted; // purchases of that month without a budget
+  final DateTime? closedAt;
+  final String closedBy;
+  bool get closed => closedAt != null;
+}
+
+/// What closing a month can still settle.
 class TidyPlan {
-  TidyPlan({required this.extra, required this.spare, required this.sweep, required this.recovery});
+  TidyPlan({required this.extra, required this.spare, required this.sweep, required this.recovery, this.closing});
+  final ClosingMonth? closing; // null when the server is too old to know
   final BalanceProposal extra;
   final RebalanceProposal spare;
   final SweepProposal? sweep; // null when no Savings budget is set up

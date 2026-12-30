@@ -104,6 +104,22 @@ void main() {
     d.dispose();
   });
 
+  test('the month before can be closed, and a new month has nothing to wrap up', () async {
+    clock = () => DateTime(2027, 1, 1, 9);
+    final d = await load();
+    expect(d.months.single.month, '2026-12');
+    expect(d.months.single.due, isTrue);
+    expect(d.wrap.value!.freshMonth, isTrue);
+    expect(d.week.value!.budgets.every((b) => b.carry == 0), isTrue);
+    await d.client.closeMonth('2026-12');
+    await d.loadTidy();
+    expect(d.tidy.value!.closing!.closed, isTrue);
+    await d.client.closeMonth('2026-12', again: true);
+    await d.loadTidy();
+    expect(d.months.single.due, isTrue);
+    d.dispose();
+  });
+
   test('money in, bills by the month, moving money and asking the banks all work', () async {
     final d = await load();
     final c = d.client, before = await week(c);
@@ -177,7 +193,7 @@ void main() {
         await t.pumpAndSettle();
         expect(find.text('Demo with made-up numbers').hitTestable(), findsOneWidget);
       }
-      for (final page in ['Weekly wrap-up', 'Monthly tidy-up', 'Money in', 'Bank accounts', 'Undo a past change', 'Settings']) {
+      for (final page in ['Weekly wrap-up', 'Close the month', 'Money in', 'Bank accounts', 'Undo a past change', 'Settings']) {
         await t.scrollUntilVisible(find.text(page).hitTestable(), 100, scrollable: find.byType(Scrollable).hitTestable().first);
         await t.tap(find.text(page).hitTestable());
         await t.pumpAndSettle();

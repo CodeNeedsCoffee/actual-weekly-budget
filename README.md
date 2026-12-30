@@ -6,6 +6,7 @@ Is there money left for this, this week? Weekly Grind turns the monthly budget y
 - **Sort** asks where each new purchase belongs, one at a time.
 - **Coming up** shows whether your checking account holds until payday, even if pay is late.
 - **Weekly wrap-up** closes the week and carries what is left, or over, into the next one.
+- **Close the month** settles what went over, on the last day or any time in the month after. Every month starts with fresh budgets, also in the middle of a week.
 
 ## Get the app
 **Android:** add this repository in [F-Droid](https://f-droid.org/), then install Weekly Grind from it. Updates come the same way. [Steps](https://weeklygrind.codeneedscoffee.com/android).

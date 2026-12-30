@@ -54,37 +54,31 @@ function shareUntil(budget, date) {
   return Math.round((budget * Number(date.slice(8))) / days);
 }
 
-const between = (x, a, b) => Math.min(Math.max(x, Math.min(a, b)), Math.max(a, b)) + 0; // + 0: no negative zero
-
 /**
  * Where a budget stands this week. All amounts are cents; `spent`, `before` and `thisWeek` are signed as in
  * Actual (spending is negative).
  *
- * A week starts from the budget's usual share of the month. What earlier weeks left or went over by is carried
- * in full into the next one, unless a weekly wrap-up settled it (`moved`: what those added to this month's budget).
+ * A week starts from the budget's usual share of the month, by its days: a week the month cuts short gets less. What
+ * earlier weeks of the month left or went over by is carried in full into the next one, unless a weekly wrap-up settled
+ * it (`moved`: what those added to this month's budget).
  *
- * `earlier` lists the finished months since the weekly budgets began, oldest first. What they left over is carried
- * too, but never more than what Actual itself rolled into the next month: that is how money moved by the monthly
- * tidy-up counts. Whatever is older than that is returned as `older` and stays out of the week.
+ * Every month starts fresh. What the months before rolled into this one is `older`: money still over is only reported,
+ * and money left over (`saved`: what of it is still there) steps in once the month's own money is gone.
  *
  * @param {'weekly'|'monthly'} pace  monthly: a bill or savings, where only the month's money matters
+ * @param {boolean} saves  the Savings budget: it is there to add up, so all of it counts
  */
-export function weeklyPosition({ today, budgeted, balance, spent, before, thisWeek, moved = 0, earlier = [], pace = 'weekly' }) {
+export function weeklyPosition({ today, budgeted, balance, spent, before, thisWeek, moved = 0, pace = 'weekly', saves = false }) {
   const week = weekInMonth(today);
   const month = monthBounds(today);
-  const rolledIn = balance - budgeted - spent;
-  let carried = 0;
-  earlier.forEach((m, i) => {
-    const intoNext = i + 1 < earlier.length ? earlier[i + 1].rolledIn : rolledIn;
-    carried = between(carried + m.budgeted + m.spent, intoNext, 0);
-  });
-  const older = rolledIn - carried;
+  const own = budgeted + spent;
+  const older = balance - own;
+  const saved = saves ? 0 : Math.max(0, older + Math.min(0, own));
+  const monthRemaining = saves ? own + Math.max(0, older) : own < 0 ? Math.min(0, own + Math.max(0, older)) : own;
   const usualMonth = budgeted - moved;
   const untilWeek = week.from === month.start ? 0 : shareUntil(usualMonth, dayBefore(week.from));
   const usual = shareUntil(usualMonth, week.to) - untilWeek;
-  const carry = carried + untilWeek + moved + before;
-  // Overspending from before the weekly budgets began does not block this month; money saved up does help it.
-  const monthRemaining = older < 0 ? balance - older : balance;
+  const carry = untilWeek + moved + before;
   const remainingThisWeek = pace === 'monthly' ? monthRemaining : usual + carry + thisWeek;
   const spentThisWeek = Math.max(0, -thisWeek);
   return {
@@ -98,5 +92,6 @@ export function weeklyPosition({ today, budgeted, balance, spent, before, thisWe
     monthRemaining,
     overspent: monthRemaining < 0 ? -monthRemaining : 0,
     older,
+    saved,
   };
 }

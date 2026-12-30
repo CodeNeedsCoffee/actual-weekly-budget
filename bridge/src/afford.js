@@ -1,7 +1,7 @@
 // Verdict for "can I afford this?" against one category's weekly position (cents).
 export function affordCheck({ amount, position }) {
   const afterWeek = position.remainingThisWeek - amount;
-  const afterMonth = position.monthRemaining - amount;
+  const afterMonth = position.monthRemaining + (position.saved ?? 0) - amount;
   let verdict;
   if (afterMonth < 0) verdict = 'no';
   else if (afterWeek < 0) verdict = 'tight';

@@ -53,6 +53,7 @@ class SettingsScreen extends StatelessWidget {
           const SizedBox(height: 20),
           Text('Reminders', style: context.text.titleMedium),
           _Reminder(data: data, what: Repeating.wrap, title: 'Wrap up the week'),
+          _Reminder(data: data, what: Repeating.month, title: 'Close the month'),
           _Reminder(data: data, what: Repeating.sort, title: 'Sort new purchases', daily: true, note: 'It also comes when nothing is waiting, because the app can’t look while it’s locked.'),
           const SizedBox(height: 20),
           Text('Connection', style: context.text.titleMedium),
@@ -117,7 +118,7 @@ class _Reminder extends StatelessWidget {
             ),
             if (p.on) ...[
               Wrap(spacing: 12, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                DropdownButton<int>(
+                if (p.day != ReminderPlan.monthEnd) DropdownButton<int>(
                   value: p.day,
                   isExpanded: largeText(context), // as wide as the page, so a long day still fits
                   itemHeight: null,

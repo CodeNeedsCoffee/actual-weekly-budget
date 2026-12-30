@@ -13,14 +13,18 @@ test('bills, subscriptions and savings are monthly at first, everyday budgets we
   assert.equal(pace('Anything', 'Bills'), 'monthly');
 });
 
-test('choices last, and the weekly budgets begin with the first full month', () => {
+test('choices last, and so do the first month and the closed ones', () => {
   const path = join(mkdtempSync(join(tmpdir(), 'household-')), 'household.json');
   const a = createHousehold(path);
-  assert.equal(a.since('2026-12-28'), '2027-01');
+  assert.equal(a.firstMonth('2026-12-28'), '2026-12');
+  a.setClosed('2026-12', { at: 'now', by: 'Ann' });
   a.setPace('g', 'monthly');
   a.addTransfer('t', { payee: 'p' });
   const b = createHousehold(path);
-  assert.equal(b.since('2027-03-05'), '2027-01');
+  assert.equal(b.firstMonth('2027-03-05'), '2026-12');
+  assert.deepEqual([b.closed('2026-12'), b.closed('2027-01')], [{ at: 'now', by: 'Ann' }, null]);
+  b.setClosed('2026-12', null);
+  assert.equal(createHousehold(path).closed('2026-12'), null);
   assert.equal(b.pace({ id: 'g', name: 'Groceries', group: 'Food' }), 'monthly');
   assert.deepEqual(b.transfer('t'), { payee: 'p' });
   b.removeTransfer('t');

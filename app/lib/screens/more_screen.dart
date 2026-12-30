@@ -25,7 +25,6 @@ class MoreScreen extends StatelessWidget {
           final tidy = data.tidy, accounts = data.accounts, history = data.history;
           final stale = accounts.value?.where((a) => a.stale).toList() ?? const [];
           String waiting(Slot<Object?> s) => s.error ?? 'Checking…';
-          final questions = tidy.value?.questions ?? 0;
           return Scaffold(
             appBar: AppBar(title: const Text('More'), actions: [RefreshButton(data: data, slot: accounts), const SizedBox(width: 4)]),
             body: Refreshable(data: data, child: ListView(physics: const AlwaysScrollableScrollPhysics(), children: [
@@ -37,13 +36,9 @@ class MoreScreen extends StatelessWidget {
               ),
               _Row(
                 icon: Icons.auto_awesome_outlined,
-                title: 'Monthly tidy-up',
-                note: tidy.value == null
-                    ? waiting(tidy)
-                    : questions == 0
-                        ? 'Nothing to do right now'
-                        : '${plural(questions, 'quick question')} for you',
-                onTap: () => open(context, TidyScreen(data: data)),
+                title: 'Close the month',
+                note: tidy.value == null ? waiting(tidy) : TidyScreen.note(tidy.value!),
+                onTap: () => open(context, TidyScreen(data: data, onSort: onSort)),
               ),
               _Row(
                 icon: Icons.call_split,

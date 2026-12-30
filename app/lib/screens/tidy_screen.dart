@@ -10,11 +10,23 @@ import '../widgets/states.dart';
 
 enum _Kind { extra, spare, sweep, savings }
 
-/// The month-end changes as yes-or-no questions. After every yes the plan is worked out again,
-/// so each question is about the budget as it stands.
+/// Closing a month: what can still be settled as yes-or-no questions, then the month is marked as done. After every yes
+/// the plan is worked out again, so each question is about the budget as it stands.
 class TidyScreen extends StatefulWidget {
-  const TidyScreen({super.key, required this.data});
+  const TidyScreen({super.key, required this.data, required this.onSort, this.month});
   final AppData data;
+  final VoidCallback onSort;
+  final String? month; // "2026-12"; without it the newest that is not closed
+
+  /// How closing stands, in a few words.
+  static String note(TidyPlan p) {
+    final c = p.closing, asks = p.questions == 0 ? null : plural(p.questions, 'quick question');
+    if (c == null) return asks == null ? 'Nothing to do right now' : '$asks for you';
+    final month = monthOf(c.month);
+    if (c.closed) return '$month is closed';
+    return asks == null ? '$month can be closed' : '$month: $asks';
+  }
+
   @override
   State<TidyScreen> createState() => _TidyScreenState();
 }
@@ -26,6 +38,7 @@ class _TidyScreenState extends State<TidyScreen> {
   int _caughtUp = 0, _toSavings = 0; // cents, this visit
   int? _overBefore;
   bool _starting = true, _busy = false, _allMoves = false;
+  bool _reopened = false; // looking at what a closed month can still settle
   String? _problem;
   RebalanceProposal? _fromSavings; // only asked for when the person wants to use Savings
   SweepProposal? _customSweep;
@@ -36,7 +49,8 @@ class _TidyScreenState extends State<TidyScreen> {
     super.initState();
     // The numbers may be from when the app was opened. After this frame, because it tells other screens too.
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      await _data.loadTidy();
+      final waiting = widget.month ?? _data.months.where((m) => m.due).firstOrNull?.month ?? _data.months.firstOrNull?.month;
+      await (waiting == null ? _data.loadTidy() : _data.look(waiting));
       if (mounted) setState(() => _starting = false);
     });
   }
@@ -59,7 +73,7 @@ class _TidyScreenState extends State<TidyScreen> {
     setState(() {
       _busy = true;
       _problem = null;
-      _overBefore ??= p.recovery.overspentNow;
+      _overBefore ??= p.closing == null ? p.recovery.overspentNow : _overAt(p, p.closing!.month);
     });
     final c = _data.client;
     try {
@@ -86,11 +100,50 @@ class _TidyScreenState extends State<TidyScreen> {
     }
   }
 
+  Future<void> _close(ClosingMonth m, {bool again = false}) async {
+    setState(() {
+      _busy = true;
+      _problem = null;
+    });
+    try {
+      await _data.client.closeMonth(m.month, again: again);
+    } on BridgeException catch (e) {
+      _problem = '${e.message}.';
+    }
+    await _data.loadTidy();
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      if (again) _answered.clear();
+    });
+  }
+
+  void _sort() {
+    Navigator.of(context).popUntil((r) => r.isFirst);
+    widget.onSort();
+  }
+
+  void _lookAt(ClosingMonth m) {
+    setState(() {
+      _answered.clear();
+      _applied.clear();
+      _caughtUp = _toSavings = 0;
+      _overBefore = null;
+      _fromSavings = null;
+      _customSweep = null;
+      _sweepAmount = null;
+      _problem = null;
+    });
+    _data.look(m.month);
+  }
+
   Future<void> _undoAll() async {
+    final closing = _data.tidy.value?.closing;
     setState(() => _busy = true);
     var left = 0;
     String? problem;
     try {
+      if (closing != null && closing.closed) await _data.client.closeMonth(closing.month, again: true);
       while (_applied.isNotEmpty) {
         left += await _data.client.revertBalancing(_applied.last);
         _applied.removeLast();
@@ -114,7 +167,7 @@ class _TidyScreenState extends State<TidyScreen> {
   Future<void> _lookAtSavings() async {
     setState(() => _busy = true);
     try {
-      final r = await _data.client.rebalanceProposal(includeSavings: true);
+      final r = await _data.client.rebalanceProposal(includeSavings: true, month: _data.tidy.value?.closing?.month);
       if (!mounted) return;
       if (r.total > 0) {
         setState(() {
@@ -153,7 +206,7 @@ class _TidyScreenState extends State<TidyScreen> {
     if (cents == null || cents == 0 || !mounted) return;
     setState(() => _busy = true);
     try {
-      final r = await _data.client.sweepProposal(amount: cents);
+      final r = await _data.client.sweepProposal(amount: cents, month: _data.tidy.value?.closing?.month);
       if (mounted) {
         setState(() {
           _customSweep = r;
@@ -171,22 +224,76 @@ class _TidyScreenState extends State<TidyScreen> {
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: _data,
         builder: (context, _) => Scaffold(
-          appBar: AppBar(title: const Text('Monthly tidy-up'), actions: [RefreshButton(data: _data, slot: _data.tidy), const SizedBox(width: 4)]),
+          appBar: AppBar(title: Text(_data.tidy.value?.closing == null ? 'Close the month' : 'Close ${monthOf(_data.tidy.value!.closing!.month)}'), actions: [RefreshButton(data: _data, slot: _data.tidy), const SizedBox(width: 4)]),
           body: _starting
               ? const Center(child: CircularProgressIndicator(semanticsLabel: 'Loading'))
               : SlotView(
                   slot: _data.tidy,
                   onRetry: _data.loadTidy,
                   builder: (context, p) {
-                    final open = _open(p);
-                    return Refreshable(data: _data, child: open.isEmpty ? _done(p) : _question(p, open));
+                    final open = _open(p), closing = p.closing;
+                    final closed = closing != null && closing.closed && _fromSavings == null && !_reopened;
+                    return Refreshable(data: _data, child: closed ? _closed(p, closing) : open.isEmpty ? _done(p) : _question(p, open));
                   },
                 ),
         ),
       );
 
+  /// How much [m] ended over by, all budgets together.
+  static int _overAt(TidyPlan p, String m) => p.recovery.months.where((x) => x.month == m).firstOrNull?.overspent ?? 0;
+
+  Widget _closed(TidyPlan p, ClosingMonth c) {
+    final month = monthOf(c.month), next = nextMonthOf(c.month), over = _overAt(p, c.month);
+    final who = c.closedBy.isEmpty || c.closedBy == _data.me ? 'You' : c.closedBy;
+    final other = _data.months.where((m) => m.month != c.month && m.due).firstOrNull;
+    return DoneView(
+      title: '$month is closed',
+      message: [
+        '$who closed it ${pastDayInline(c.closedAt!)}.',
+        c.ended ? '$next started fresh.' : '$next starts fresh tomorrow.',
+        if (over >= 100) 'Your budgets ended ${dollarsUp(over)} over in total. That stays in Actual, and out of $next’s numbers.',
+        if (c.unsorted > 0) '${plural(c.unsorted, 'purchase')} from $month came in and ${c.unsorted == 1 ? 'isn’t' : 'aren’t'} sorted yet.',
+      ].join(' '),
+      actions: [
+        _problemLine(),
+        FilledButton(onPressed: _busy ? null : () => Navigator.of(context).pop(), child: const Text('Done')),
+        if (c.unsorted > 0) TextButton(onPressed: _busy ? null : _sort, child: const Text('Sort them')),
+        if (other != null) TextButton(onPressed: _busy ? null : () => _lookAt(other), child: Text('Close ${monthOf(other.month)} too')),
+        if (p.questions > 0) TextButton(onPressed: _busy ? null : () => setState(() => _reopened = true), child: Text('See what $month can still settle', textAlign: TextAlign.center)),
+        TextButton(onPressed: _busy ? null : (_applied.isEmpty ? () => _close(c, again: true) : _undoAll), child: Text(_busy ? 'One moment…' : _applied.isEmpty ? 'Open it again' : 'Undo')),
+      ],
+    );
+  }
+
+  Widget _problemLine() => _problem == null
+      ? const SizedBox.shrink()
+      : Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Semantics(liveRegion: true, child: Text(_problem!, textAlign: TextAlign.center, style: context.text.bodyLarge!.copyWith(color: context.tones.over))),
+        );
+
+  /// What could still change the numbers of the month, before anything is settled.
+  Widget? _notice(ClosingMonth? c) {
+    if (c == null || (c.unsorted == 0 && c.ended)) return null;
+    final month = monthOf(c.month);
+    return Panel(
+      color: context.tones.carefulPanel,
+      padding: EdgeInsets.fromLTRB(20, 14, c.unsorted > 0 ? 8 : 20, c.unsorted > 0 ? 6 : 14),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(
+          c.unsorted > 0
+              ? '${plural(c.unsorted, 'purchase')} from $month ${c.unsorted == 1 ? 'isn’t' : 'aren’t'} sorted yet, so these numbers can still change.'
+              : 'What you buy today still counts for $month. You can come back to this any time in ${nextMonthOf(c.month)}.',
+          style: context.text.bodyLarge,
+        ),
+        if (c.unsorted > 0) Align(alignment: AlignmentDirectional.centerEnd, child: TextButton(onPressed: _sort, child: const Text('Sort first'))),
+      ]),
+    );
+  }
+
   Widget _done(TidyPlan p) {
-    final over = p.recovery.overspentNow;
+    final c = p.closing;
+    final over = c == null ? p.recovery.overspentNow : _overAt(p, c.month);
     final savingsHelps = over > 0 && p.spare.overspentAfter < 0 && !_answered.contains(_Kind.savings);
     final (title, message) = _applied.isNotEmpty
         ? (
@@ -206,13 +313,26 @@ class _TidyScreenState extends State<TidyScreen> {
                 'Nothing to tidy up',
                 over == 0 ? 'No budget is over. Come back when ${monthName(today)} ends.' : 'You’re ${dollarsUp(over)} over in total. Extra income or spare money will show up here.',
               );
-    return DoneView(title: title, message: message, actions: [
-      FilledButton(onPressed: _busy ? null : () => Navigator.of(context).pop(), child: const Text('Done')),
+    final ready = c != null && !c.closed;
+    final notice = ready ? _notice(c) : null;
+    final settled = _applied.isNotEmpty ? '$message ' : '';
+    return DoneView(
+        title: ready && _applied.isEmpty ? 'Ready to close ${monthOf(c.month)}' : title,
+        message: ready
+            ? '$settled${over >= 100 && _applied.isEmpty ? 'Your budgets are ${dollarsUp(over)} over in total. ' : ''}${nextMonthOf(c.month)} ${c.ended ? 'started' : 'starts'} fresh either way.'
+            : message,
+        actions: [
+      if (notice != null) Padding(padding: const EdgeInsets.only(bottom: 16), child: notice),
+      _problemLine(),
+      if (ready)
+        FilledButton(onPressed: _busy ? null : () => _close(c), child: Text(_busy ? 'One moment…' : 'Close ${monthOf(c.month)}'))
+      else
+        FilledButton(onPressed: _busy ? null : () => Navigator.of(context).pop(), child: const Text('Done')),
       if (savingsHelps) TextButton(onPressed: _busy ? null : _lookAtSavings, child: const Text('Use Savings to catch up')),
       if (_applied.isNotEmpty)
         TextButton(onPressed: _busy ? null : _undoAll, child: Text(_busy ? 'Undoing…' : 'Undo'))
       else if (_answered.isNotEmpty)
-        TextButton(onPressed: () => setState(_answered.clear), child: const Text('Start again')),
+        TextButton(onPressed: () => setState(_answered.clear), child: Text(ready ? 'Go through it again' : 'Start again')),
     ]);
   }
 
@@ -238,7 +358,8 @@ class _TidyScreenState extends State<TidyScreen> {
           null,
         ),
     };
-    final before = p.recovery.months.where((m) => m.month == p.spare.to).firstOrNull?.overspent;
+    final before = _overAt(p, p.spare.to);
+    final notice = kind == _Kind.savings ? null : _notice(p.closing);
     final cash = kind == _Kind.sweep ? sweep!.cash : null;
     return LayoutBuilder(
       builder: (context, box) => SingleChildScrollView(
@@ -251,6 +372,7 @@ class _TidyScreenState extends State<TidyScreen> {
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 if (kind != _Kind.savings && _answered.length + open.length > 1)
                   Text('Question ${_answered.length + 1} of ${_answered.length + open.length}', style: context.text.bodyMedium!.copyWith(color: context.scheme.onSurfaceVariant)),
+                if (notice != null) Padding(padding: const EdgeInsets.only(top: 8, bottom: 12), child: notice),
                 const SizedBox(height: 8),
                 Semantics(header: true, child: Text(head, style: context.text.headlineMedium)),
                 const SizedBox(height: 10),
@@ -269,8 +391,8 @@ class _TidyScreenState extends State<TidyScreen> {
                   ),
                 Panel(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                    if (after != null && before != null && before > after) ...[
-                      Text('Over budget at the end of $month', style: context.text.titleMedium),
+                    if (after != null && before > after) ...[
+                      Text(p.closing?.ended == false ? 'Over budget in $month' : 'Over budget at the end of $month', style: context.text.titleMedium),
                       const SizedBox(height: 14),
                       _Bar(label: 'Now', cents: before, of: before, color: context.tones.over),
                       const SizedBox(height: 14),
